@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew the Frict demo's certificates twice a day
+
+[Timer]
+OnCalendar=*-*-* 03,15:17
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -10,7 +10,7 @@ die() {
 load_demo_env() {
     local name kept=() empty=()
     [ "$(stat -c %a "$DEMO_ENV" 2> /dev/null)" = 600 ] \
-        || die "$DEMO_ENV is missing or not mode 600; create it (docs/setup.md, step 8)"
+        || die "$DEMO_ENV is missing or not mode 600; create it (docs/setup.md, step 6)"
     for name in $(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$DEMO_ENV"); do
         [ -z "${!name+x}" ] || kept+=("$name=${!name}")
     done

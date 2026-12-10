@@ -31,6 +31,7 @@ admin_token=$(openssl rand -hex 32)
 sed -e "s/^ACME_EMAIL=.*/ACME_EMAIL=e2e@example.org/" \
     -e "s/^AUTHENTIK_SECRET_KEY=.*/AUTHENTIK_SECRET_KEY=$(openssl rand -hex 32)/" \
     -e "s/^PG_PASS=.*/PG_PASS=$(openssl rand -hex 16)/" \
+    -e "s/^AUTHENTIK_BOOTSTRAP_PASSWORD=.*/AUTHENTIK_BOOTSTRAP_PASSWORD=$(openssl rand -hex 16)/" \
     -e "s/^DUO_CLIENT_ID=.*/DUO_CLIENT_ID=DI$(openssl rand -hex 9 | tr a-f A-F)/" \
     -e "s/^DUO_CLIENT_SECRET=.*/DUO_CLIENT_SECRET=$(openssl rand -hex 20)/" \
     -e "s/^TURNSTILE_SITE_KEY=.*/TURNSTILE_SITE_KEY=1x00000000000000000000AA/" \

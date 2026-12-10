@@ -278,6 +278,13 @@ func TestSignupRequiresCaptcha(t *testing.T) {
 	}
 }
 
+// TestInitialSetupClosed: nobody can claim akadmin through the initial-setup
+// flow.
+func TestInitialSetupClosed(t *testing.T) {
+	b := newBrowser(t, "initial-setup", "")
+	b.expect(b.do("GET", nil), "ak-stage-access-denied")
+}
+
 // TestVisitor: a visitor signs up, confirms the email, enrolls the fake
 // phone at first sign-in, signs in again with a push the phone approves,
 // opens the demo application, is refused an application with no bindings,
