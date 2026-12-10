@@ -1,0 +1,320 @@
+version: 1
+metadata:
+  name: Frict demo
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: system/bootstrap.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: system/providers-proxy.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/events-default.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-authentication-flow.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-provider-authorization-implicit-consent.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-provider-invalidation.yaml
+      required: true
+
+  # Sign-up: captcha, then username, email and password, then an inactive user
+  # that the emailed link activates. No login stage: the next sign-in runs the
+  # authentication flow, which enrolls Frict.
+  - model: authentik_core.group
+    id: demo-users
+    identifiers:
+      name: demo-users
+
+  - model: authentik_flows.flow
+    id: enrollment-flow
+    identifiers:
+      slug: demo-enrollment
+    attrs:
+      name: Frict demo sign-up
+      title: Sign up for the Frict demo
+      designation: enrollment
+      authentication: require_unauthenticated
+
+  - model: authentik_stages_captcha.captchastage
+    id: captcha
+    identifiers:
+      name: demo-enrollment-captcha
+    attrs:
+      public_key: !Env TURNSTILE_SITE_KEY
+      private_key: !Env TURNSTILE_SECRET_KEY
+      js_url: https://challenges.cloudflare.com/turnstile/v0/api.js
+      api_url: https://challenges.cloudflare.com/turnstile/v0/siteverify
+      interactive: true
+      error_on_invalid_score: true
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: username-policy
+    identifiers:
+      name: demo-username
+    attrs:
+      expression: |
+        username = request.context["prompt_data"].get("username", "")
+        if not regex_match(username, r"^[a-z0-9][a-z0-9._-]{2,31}$"):
+            ak_message("Username: 3 to 32 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit.")
+            return False
+        reserved = {"admin", "administrator", "akadmin", "root", "frict", "support", "security",
+                    "abuse", "postmaster", "hostmaster", "webmaster", "noreply", "no-reply"}
+        if username in reserved or username.startswith("ak-"):
+            ak_message("That username is reserved.")
+            return False
+        return True
+
+  - model: authentik_policies_password.passwordpolicy
+    id: password-policy
+    identifiers:
+      name: demo-password
+    attrs:
+      password_field: password
+      check_static_rules: true
+      length_min: 12
+      check_zxcvbn: true
+      zxcvbn_score_threshold: 2
+      check_have_i_been_pwned: true
+      hibp_allowed_count: 0
+      error_message: Use at least 12 characters, not a common or leaked password.
+
+  # Marks the new user for clean_temporary_users, which deletes it once
+  # goauthentik.io/user/expires has passed.
+  - model: authentik_policies_expression.expressionpolicy
+    id: expiry-policy
+    identifiers:
+      name: demo-account-expiry
+    attrs:
+      expression: !Format
+        - |
+          from datetime import timedelta
+          from django.utils.timezone import now
+          request.context["prompt_data"]["attributes"] = {
+              "goauthentik.io/user/generated": True,
+              "goauthentik.io/user/expires": int((now() + timedelta(days=%s)).timestamp()),
+          }
+          return True
+        - !Env DEMO_ACCOUNT_DAYS
+
+  - model: authentik_stages_prompt.prompt
+    id: field-username
+    identifiers:
+      name: demo-field-username
+    attrs:
+      field_key: username
+      label: Username
+      type: username
+      required: true
+      placeholder: Username
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: field-email
+    identifiers:
+      name: demo-field-email
+    attrs:
+      field_key: email
+      label: Email
+      type: email
+      required: true
+      placeholder: Email
+      order: 1
+  - model: authentik_stages_prompt.prompt
+    id: field-password
+    identifiers:
+      name: demo-field-password
+    attrs:
+      field_key: password
+      label: Password
+      type: password
+      required: true
+      placeholder: Password
+      order: 2
+  - model: authentik_stages_prompt.prompt
+    id: field-password-repeat
+    identifiers:
+      name: demo-field-password-repeat
+    attrs:
+      field_key: password_repeat
+      label: Password (repeat)
+      type: password
+      required: true
+      placeholder: Password (repeat)
+      order: 3
+  - model: authentik_stages_prompt.promptstage
+    id: prompt
+    identifiers:
+      name: demo-enrollment-prompt
+    attrs:
+      fields:
+        - !KeyOf field-username
+        - !KeyOf field-email
+        - !KeyOf field-password
+        - !KeyOf field-password-repeat
+      validation_policies:
+        - !KeyOf username-policy
+        - !KeyOf password-policy
+        - !KeyOf expiry-policy
+
+  - model: authentik_stages_user_write.userwritestage
+    id: user-write
+    identifiers:
+      name: demo-enrollment-write
+    attrs:
+      user_creation_mode: always_create
+      create_users_as_inactive: true
+      create_users_group: !KeyOf demo-users
+      user_type: internal
+      user_path_template: users/demo
+
+  - model: authentik_stages_email.emailstage
+    id: email
+    identifiers:
+      name: demo-enrollment-email
+    attrs:
+      use_global_settings: true
+      activate_user_on_success: true
+      template: email/account_confirmation.html
+      subject: Confirm your Frict demo account
+      token_expiry: minutes=30
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrollment-flow
+      stage: !KeyOf captcha
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrollment-flow
+      stage: !KeyOf prompt
+      order: 20
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrollment-flow
+      stage: !KeyOf user-write
+      order: 30
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrollment-flow
+      stage: !KeyOf email
+      order: 40
+
+  # Frict: Authentik's Duo stages pointed at the demo frict-server.
+  - model: authentik_flows.flow
+    id: frict-setup-flow
+    identifiers:
+      slug: frict-setup
+    attrs:
+      name: Frict setup
+      title: Enroll Frict
+      designation: stage_configuration
+      authentication: require_authenticated
+
+  - model: authentik_stages_authenticator_duo.authenticatorduostage
+    id: frict-setup
+    identifiers:
+      name: frict-setup
+    attrs:
+      friendly_name: Frict
+      api_hostname: !Env API_HOST
+      client_id: !Env DUO_CLIENT_ID
+      client_secret: !Env DUO_CLIENT_SECRET
+      configure_flow: !KeyOf frict-setup-flow
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf frict-setup-flow
+      stage: !KeyOf frict-setup
+      order: 0
+
+  # The default authentication flow, so no other flow signs in without Frict.
+  # user_fields repeats the default: the serializer rejects an update without it.
+  - model: authentik_stages_identification.identificationstage
+    identifiers:
+      name: default-authentication-identification
+    attrs:
+      user_fields: [email, username]
+      enrollment_flow: !KeyOf enrollment-flow
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    identifiers:
+      name: default-authentication-mfa-validation
+    attrs:
+      device_classes: [duo]
+      not_configured_action: configure
+      configuration_stages:
+        - !KeyOf frict-setup
+
+  # Something to sign in to: /whoami on the IdP host, behind nginx forward auth
+  # through the embedded outpost, for demo-users only.
+  - model: authentik_providers_proxy.proxyprovider
+    id: whoami-provider
+    identifiers:
+      name: whoami
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://%s", !Env IDP_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+  - model: authentik_core.application
+    id: whoami-app
+    identifiers:
+      slug: whoami
+    attrs:
+      name: Who am I
+      provider: !KeyOf whoami-provider
+      meta_launch_url: !Format ["https://%s/whoami", !Env IDP_HOST]
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf whoami-app
+      group: !KeyOf demo-users
+      order: 0
+  - model: authentik_outposts.outpost
+    identifiers:
+      managed: goauthentik.io/outposts/embedded
+    attrs:
+      providers:
+        - !KeyOf whoami-provider
+
+  # Configuration errors: local notifications only, no email
+  # (frict-server docs/operations.md, "Configuration-error emails").
+  - model: authentik_policies.policybinding
+    identifiers:
+      order: 0
+      policy: !Find [authentik_policies_event_matcher.eventmatcherpolicy, [name, default-match-configuration-error]]
+      target: !Find [authentik_events.notificationrule, [name, default-notify-configuration-error]]
+    attrs:
+      enabled: false
+  - model: authentik_events.notificationrule
+    id: config-error-rule
+    identifiers:
+      name: demo-notify-configuration-error
+    attrs:
+      severity: alert
+      group: !Find [authentik_core.group, [name, authentik Admins]]
+      transports:
+        - !Find [authentik_events.notificationtransport, [name, default-local-transport]]
+  - model: authentik_policies.policybinding
+    identifiers:
+      order: 0
+      policy: !Find [authentik_policies_event_matcher.eventmatcherpolicy, [name, default-match-configuration-error]]
+      target: !KeyOf config-error-rule
+  - model: authentik_core.user
+    identifiers:
+      username: akadmin
+    attrs:
+      email: ""
