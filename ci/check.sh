@@ -24,7 +24,10 @@ compose)
     ;;
 nginx)
     test_env
-    set -a; . "$tmp/demo.env"; set +a
+    set -a
+    # shellcheck source=/dev/null
+    . "$tmp/demo.env"
+    set +a
     for host in "$IDP_HOST" "$API_HOST"; do
         mkdir -p "$tmp/live/$host"
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=$host" \
