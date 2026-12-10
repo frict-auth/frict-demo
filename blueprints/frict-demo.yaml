@@ -10,6 +10,11 @@ entries:
   - model: authentik_blueprints.metaapplyblueprint
     attrs:
       identifiers:
+        path: system/providers-oauth2.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
         path: system/providers-proxy.yaml
       required: true
   - model: authentik_blueprints.metaapplyblueprint
