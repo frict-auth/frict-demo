@@ -279,7 +279,7 @@ func TestSignupRequiresCaptcha(t *testing.T) {
 }
 
 // TestInitialSetupClosed: nobody can claim akadmin through the initial-setup
-// flow, which answers 404 once setup is done.
+// flow. Once setup is done it answers 404 or access denied.
 func TestInitialSetupClosed(t *testing.T) {
 	resp, err := (&http.Client{Transport: env.tlsClient, Timeout: 30 * time.Second}).Get(idpURL("/api/v3/flows/executor/initial-setup/?query="))
 	if err != nil {
@@ -287,9 +287,11 @@ func TestInitialSetupClosed(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 404 {
-		t.Fatalf("initial-setup flow: %d %s, want 404", resp.StatusCode, body)
+	var c challenge
+	if resp.StatusCode == 404 || resp.StatusCode == 200 && json.Unmarshal(body, &c) == nil && c.Component == "ak-stage-access-denied" {
+		return
 	}
+	t.Fatalf("initial-setup flow is open: %d %s", resp.StatusCode, body)
 }
 
 // TestVisitor: a visitor signs up, confirms the email, enrolls the fake
