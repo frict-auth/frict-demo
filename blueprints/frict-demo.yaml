@@ -318,6 +318,8 @@ entries:
       order: 0
       policy: !Find [authentik_policies_event_matcher.eventmatcherpolicy, [name, default-match-configuration-error]]
       target: !KeyOf config-error-rule
+  # akadmin's default address is root@example.com; with none, no mail is sent to a stranger's
+  # domain (frict-server docs/operations.md).
   - model: authentik_core.user
     identifiers:
       username: akadmin

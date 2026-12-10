@@ -16,7 +16,7 @@ f=~/.config/frict-demo/setup.env
 mkdir -p ~/.config/frict-demo
 [ -e "$f" ] || install -m 600 setup.env.example "$f"
 chmod 600 "$f"
-echo "edit $f: BOX and PROD_BOX"
+echo "edit $f: BOX"
 )
 ```
 
@@ -39,7 +39,7 @@ Runs on: server, as root.
 (
 set -e
 apt-get update
-apt-get install -y docker.io docker-compose-v2 git unattended-upgrades
+apt-get install -y docker.io docker-compose-v2 docker-buildx git unattended-upgrades
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
@@ -103,17 +103,17 @@ f=/etc/frict-demo/demo.env
 install -d -m 700 /etc/frict-demo
 [ -e "$f" ] || install -m 600 /opt/frict-demo/demo.env.example "$f"
 chmod 600 "$f"
-fill() { if grep -qx "$1=''" "$f"; then sed -i "s|^$1=''\$|$1='$2'|" "$f"; fi; }
-fill AUTHENTIK_SECRET_KEY "$(openssl rand -hex 32)"
-fill PG_PASS "$(openssl rand -hex 24)"
-fill AUTHENTIK_BOOTSTRAP_PASSWORD "$(openssl rand -hex 16)"
+fill=/opt/frict-demo/scripts/fill-env.sh
+$fill AUTHENTIK_SECRET_KEY < <(openssl rand -hex 32)
+$fill PG_PASS < <(openssl rand -hex 24)
+$fill AUTHENTIK_BOOTSTRAP_PASSWORD < <(openssl rand -hex 16)
 echo "still empty:"; grep -E "^[A-Z_]+=''$" "$f" | cut -d= -f1
 )
 ```
 
 Fill in what it lists with `editor /etc/frict-demo/demo.env`, except the `DUO_` values, which
-step 7 copies: `ACME_EMAIL`, the Turnstile keys from step 2, and the SMTP account that sends the
-confirmation emails. `IDP_HOST` and `API_HOST` hold the two names. The scripts refuse to run while
+step 7 copies: `ACME_EMAIL`, the Turnstile keys from step 2, the SMTP account that sends the
+confirmation emails, and the frict-server values step 9 uses. `IDP_HOST` and `API_HOST` hold the two names. The scripts refuse to run while
 any value is empty or the file isn't mode 600.
 
 ## 7. frict-server
@@ -135,9 +135,8 @@ curl -fsSLo install.sh -H 'Accept: application/vnd.github.raw+json' \
   https://api.github.com/repos/frict-auth/frict-server/git/blobs/73bb2d902a1ed2d344ab2e67e3171222b29a212f
 echo '6a21e99f0d3a8cccc58c4c319be4e5f9019dde885f31256ec1bcf6abebcc8773  install.sh' | sha256sum --check --strict
 bash install.sh "${host:?API_HOST in $f}"
-fill() { if grep -qx "$1=''" "$f"; then sed -i "s|^$1=''\$|$1='$2'|" "$f"; fi; }
-fill DUO_CLIENT_ID "$(sed -n 's/^FRICT_CLIENT_ID=//p' /srv/frict/frict.env)"
-fill DUO_CLIENT_SECRET "$(cat /srv/frict/secrets/duo-client-secret)"
+/opt/frict-demo/scripts/fill-env.sh DUO_CLIENT_ID < <(sed -n 's/^FRICT_CLIENT_ID=//p' /srv/frict/frict.env)
+/opt/frict-demo/scripts/fill-env.sh DUO_CLIENT_SECRET < /srv/frict/secrets/duo-client-secret
 )
 ```
 
@@ -176,26 +175,34 @@ The first `describe` prints `NOT_FOUND` when the account doesn't exist yet.
 
 ## 9. App identities and image
 
-Runs on: workstation. Copies `FRICT_APP_SIGNING_CERTS` and `FRICT_IOS_APP_IDS` from the production
-frict-server, so the same Play and TestFlight builds enroll, and deploys the image digest it runs.
+Runs on: server, as root. Everything here is public; demo.env holds it:
+
+- `FRICT_APP_SIGNING_CERTS`: the Play build's signing-certificate digests, read from a phone with
+  the block in frict-server's
+  [design.md, Limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md#limits).
+- `FRICT_IOS_APP_IDS`: the TestFlight build's App ID, `TEAMID.bundleid`.
+- `FRICT_SERVER_COMMIT`: a frict-server `main` commit whose image is published; the block looks up
+  its digest on GHCR, anonymously.
 
 ```bash
 (
-set -e
-f=~/.config/frict-demo/setup.env; [ "$(stat -c %a "$f")" = 600 ] || { echo "$f: missing or not mode 600" >&2; exit 1; }; set -a; . "$f"; set +a
-: "${BOX:?set BOX in $f}" "${PROD_BOX:?set PROD_BOX in $f}"
-ids=$(ssh "$PROD_BOX" sudo -n grep -E '^FRICT_(APP_SIGNING_CERTS|IOS_APP_IDS)=.' /srv/frict/frict.env)
-[ "$(wc -l <<< "$ids")" = 2 ] || { echo "production frict.env lacks FRICT_APP_SIGNING_CERTS or FRICT_IOS_APP_IDS" >&2; exit 1; }
-digest=$(ssh "$PROD_BOX" sudo -n sed -n 's/^FRICT_DIGEST=//p' /srv/frict/.env)
-# shellcheck disable=SC2086
-ssh "$BOX" /opt/frict-demo/scripts/frict-env.sh $ids
-ssh "$BOX" /usr/local/bin/frict-deploy "${digest:?no FRICT_DIGEST on the production server}"
-ssh "$BOX" 'cd /srv/frict && docker compose up --detach --force-recreate && sleep 5 && docker compose logs --tail 20 frict-server'
+set -eo pipefail
+cd /opt/frict-demo
+. scripts/lib.sh
+load_demo_env
+digest=$(docker buildx imagetools inspect "ghcr.io/frict-auth/frict-server:$FRICT_SERVER_COMMIT" | sed -n 's/^Digest: *//p')
+scripts/frict-env.sh "FRICT_APP_SIGNING_CERTS=$FRICT_APP_SIGNING_CERTS" "FRICT_IOS_APP_IDS=$FRICT_IOS_APP_IDS"
+/usr/local/bin/frict-deploy "${digest:?no published image for frict-server $FRICT_SERVER_COMMIT}"
+cd /srv/frict
+docker compose up --detach --force-recreate
+sleep 5
+docker compose logs --tail 20 frict-server
 )
 ```
 
 Expect `OK: … is running and healthy.`, then frict-server's start-up lines: `msg=attestation`
-counts the signing digests and `msg="app attest"` lists the App IDs. Later, deploy a new production digest the same way.
+counts the signing digests and `msg="app attest"` lists the App IDs. To move to a newer
+frict-server, change `FRICT_SERVER_COMMIT` and run it again.
 
 ## 10. Certificates
 

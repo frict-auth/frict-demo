@@ -40,6 +40,9 @@ sed -e "s/^ACME_EMAIL=.*/ACME_EMAIL=e2e@example.org/" \
     -e "s/^SMTP_USERNAME=.*/SMTP_USERNAME=e2e/" -e "s/^SMTP_PASSWORD=.*/SMTP_PASSWORD=e2e/" \
     -e "s/^SMTP_USE_TLS=.*/SMTP_USE_TLS=false/" -e "s/^SMTP_FROM=.*/SMTP_FROM=demo@example.org/" \
     -e "s/^DEMO_ACCOUNT_DAYS=.*/DEMO_ACCOUNT_DAYS=${DEMO_ACCOUNT_DAYS:-0.002}/" \
+    -e "s/^FRICT_APP_SIGNING_CERTS=.*/FRICT_APP_SIGNING_CERTS=21:6D:CF:50:A3:00:A0:40:6A:2C:A0:14:84:D2:99:70:1C:70:BF:FA:3C:2C:66:6C:6C:60:44:3C:F1:E8:59:BB/" \
+    -e "s/^FRICT_IOS_APP_IDS=.*/FRICT_IOS_APP_IDS=FAKETEAM42.app.frict.ios/" \
+    -e "s/^FRICT_SERVER_COMMIT=.*/FRICT_SERVER_COMMIT=$FRICT_SERVER_COMMIT/" \
     "$repo/demo.env.example" > "$DEMO_ENV"
 chmod 600 "$DEMO_ENV"
 set -a

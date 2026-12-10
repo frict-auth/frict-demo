@@ -15,10 +15,11 @@ services:
       FRICT_CLIENT_ID: ${DUO_CLIENT_ID:?}
       # fakephone.AppVersion.
       FRICT_MIN_APP_VERSION_ANDROID: "1000"
-      # The fake phone's chains: debug build, test root.
+      # The fake phone's chains (debug build, test root) and App ID, from e2e/run.sh's demo.env.
       FRICT_ATTESTATION: emulator
       FRICT_APP_PACKAGES: app.frict.android.dev
-      FRICT_APP_SIGNING_CERTS: 21:6D:CF:50:A3:00:A0:40:6A:2C:A0:14:84:D2:99:70:1C:70:BF:FA:3C:2C:66:6C:6C:60:44:3C:F1:E8:59:BB
+      FRICT_APP_SIGNING_CERTS: ${FRICT_APP_SIGNING_CERTS:?}
+      FRICT_IOS_APP_IDS: ${FRICT_IOS_APP_IDS:?}
     ports:
       - 127.0.0.1:8081:8080
     tmpfs:

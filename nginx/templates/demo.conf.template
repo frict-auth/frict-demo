@@ -30,13 +30,15 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
 
     proxy_http_version 1.1;
-    # Authentik's Duo validate request waits for the phone, up to frict-server's push expiry.
-    proxy_read_timeout 150s;
 
     location / {
         proxy_pass http://127.0.0.1:9000;
+        # Authentik's Duo validate request waits here for the phone, up to frict-server's push
+        # expiry. Only this location: the forward-auth ones keep nginx's 60 s.
+        proxy_read_timeout 150s;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
@@ -60,6 +62,7 @@ server {
         proxy_pass http://127.0.0.1:9000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
         proxy_pass_request_body off;
@@ -85,6 +88,7 @@ server {
         proxy_pass http://127.0.0.1:8081;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 150s;
     }
 }

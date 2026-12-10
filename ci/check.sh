@@ -39,7 +39,8 @@ nginx)
         -v "$PWD/nginx/templates:/etc/nginx/templates:ro" \
         -v "$PWD/nginx/empty.conf:/etc/nginx/conf.d/default.conf:ro" \
         -v "$tmp/live:/etc/letsencrypt/live:ro" \
-        "$image" nginx -t
+        "$image" nginx -T > "$tmp/nginx-T.txt"
+    python3 ci/nginx-headers.py < "$tmp/nginx-T.txt"
     ;;
 shellcheck)
     mapfile -t scripts < <(git ls-files '*.sh')
