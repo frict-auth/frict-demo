@@ -3,6 +3,7 @@
 # Gets Let's Encrypt certificates for IDP_HOST and API_HOST over HTTP on port 80. Certificates
 # not yet due for renewal are kept; a missing one needs port 80 free, so before nginx starts.
 set -euo pipefail
+# shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 load_demo_env
 

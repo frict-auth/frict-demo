@@ -3,6 +3,7 @@
 # Starts or updates the demo stack, waits until blueprints/frict-demo.yaml has applied, and turns
 # off access to applications that have no bindings. Needs the certificates (scripts/certs.sh).
 set -euo pipefail
+# shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 load_demo_env
 
