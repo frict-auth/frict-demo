@@ -19,9 +19,9 @@ they connect, and the terms this guide uses.
 
 ## Before you start
 
-**The server**: Ubuntu 24.04 with a public IPv4 address (IPv6 optional), 2 vCPU and 4 GB RAM
+**The server**: Ubuntu 24.04 or 26.04 with a public IPv4 address (IPv6 optional), 2 vCPU and 4 GB RAM
 (Authentik alone [needs](https://docs.goauthentik.io/install-config/install/docker-compose/) 2
-vCPU and 2 GB), root SSH from your workstation, ports 22, 80 and 443 reachable.
+vCPU and 2 GB), SSH from your workstation as root or as a user who can `sudo`, ports 22, 80 and 443 reachable.
 
 **The workstation**: `ssh` and `git`; `gcloud` for the FCM key (step 7); `adb` and `apksigner`
 only if you read the Android app's signing digests from a phone (step 8).
@@ -40,22 +40,33 @@ Set these up first; each feeds a value into a later step.
 |---|---|---|
 | DNS records | Browsers, phones and Let's Encrypt reach the server by name | Step 9 |
 | Turnstile widget | The captcha on the sign-up form | Step 5 (`TURNSTILE_*`) |
-| SMTP account | Sends the sign-up confirmation email | Step 5 (`SMTP_*`) |
+| SMTP account | Sends the sign-up confirmation email, from a dedicated sender address | Step 5 (`SMTP_*`) |
 | Firebase access | frict-server's key to send pushes | Step 7 |
 | App identities | frict-server enrolls only the genuine apps | Step 8 |
 
-**DNS.** `A` (and, with IPv6, `AAAA`) records for `IDP_HOST` and `API_HOST`, pointing at the
-server. In Cloudflare, set both to **DNS only** (grey cloud): a proxied name ends at Cloudflare,
+**DNS.** Four records, each pointing at the server; leave out the two `AAAA` records if it has
+no IPv6 address:
+
+| Name | Type | Value |
+|---|---|---|
+| `IDP_HOST` | `A` | the server's IPv4 address |
+| `IDP_HOST` | `AAAA` | the server's IPv6 address |
+| `API_HOST` | `A` | the server's IPv4 address |
+| `API_HOST` | `AAAA` | the server's IPv6 address |
+
+In Cloudflare, set all of them to **DNS only** (grey cloud): a proxied name ends at Cloudflare,
 so nginx would see Cloudflare's address instead of the visitor's (the address the phone shows on
 each request), and Authentik's Duo client must get frict-server's own certificate
 ([install.md, Requirements](https://github.com/frict-auth/frict-server/blob/main/docs/install.md#requirements)).
-Check each name with `dig +short` from anywhere: expect the server's address.
+Step 9 checks them before it asks Let's Encrypt.
 
 **Turnstile.** Cloudflare's captcha, which needs a Cloudflare account but not Cloudflare DNS.
 Dashboard → Turnstile → Add widget: hostname `IDP_HOST`, widget mode Managed. Keep the site key
 and secret key.
 
-**SMTP.** Any provider with authenticated submission on port 587 (STARTTLS). With Proton Mail,
+**SMTP.** Any provider with authenticated submission on port 587 (STARTTLS). Use a sender address
+of its own (e.g. `noreply@`), not your main contact mailbox: anyone can make the sign-up form mail
+any address, so abuse lands on that account's sending limits and reputation. With Proton Mail,
 SMTP needs a paid plan and an address on your own domain; generate an SMTP token for that address
 in Proton Mail's settings. The address is the username and the sender, the token the
 password. Keep host, username, password and sender address.
@@ -103,7 +114,9 @@ echo "edit $f: BOX"
 )
 ```
 
-Set `BOX` to the server's SSH destination, `root@<address>`. Check with `ssh "$BOX" true`.
+Set `BOX` to the server's SSH destination: `root@<address>`, or `<user>@<address>` for a user who
+can `sudo`. Check with `ssh "$BOX" true`. Steps marked "server, as root" run in a root shell there
+(`sudo -i`).
 
 ### 2. Packages, firewall, repository (server, as root)
 
@@ -113,7 +126,7 @@ Installs Docker, opens only SSH, HTTP and HTTPS, and puts this repository in `/o
 (
 set -e
 apt-get update
-apt-get install -y docker.io docker-compose-v2 docker-buildx git unattended-upgrades
+apt-get install -y docker.io docker-compose-v2 docker-buildx git unattended-upgrades bind9-dnsutils
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
@@ -208,41 +221,51 @@ dir=$(mktemp -d)
 trap 'rm -rf "${dir:?}"' EXIT
 cd "$dir"
 curl -fsSLo install.sh -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/frict-auth/frict-server/git/blobs/73bb2d902a1ed2d344ab2e67e3171222b29a212f
-echo '6a21e99f0d3a8cccc58c4c319be4e5f9019dde885f31256ec1bcf6abebcc8773  install.sh' | sha256sum --check --strict
+  https://api.github.com/repos/frict-auth/frict-server/git/blobs/fb0bcdfa3f49c7a6cca2539d1ee98169989b0ace
+echo '10e36aa0f25e57086ce1ae66e264be878a9395637f5737f1499aac89bcfab7fc  install.sh' | sha256sum --check --strict
 bash install.sh "${host:?API_HOST in $f}"
 /opt/frict-demo/scripts/fill-env.sh DUO_CLIENT_ID < <(sed -n 's/^FRICT_CLIENT_ID=//p' /srv/frict/frict.env)
 /opt/frict-demo/scripts/fill-env.sh DUO_CLIENT_SECRET < /srv/frict/secrets/duo-client-secret
 )
 ```
 
-Expect `install.sh: OK`, then the installer's summary. Ignore the `gh` commands it prints: they
-set up GitHub deploys, and this demo is deployed by hand (step 8).
+Expect `install.sh: OK`, `Installed frict-deploy and /srv/frict.`, and values only: `No deploy
+key`, `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` are for GitHub deploys, which this demo doesn't use
+(step 8 deploys by hand); the Duo stage values are the ones the block copies into demo.env.
 
 ### 7. FCM sender key (workstation)
 
 Gives frict-server a key that can send pushes through the apps' Firebase project, streamed
-straight to the server; it is never written on the workstation. Needs `gcloud auth login` as an
+straight to the server; it is never written on the workstation. On the server it waits in a
+mode-600 file in `BOX`'s home until `sudo` moves it into place, and is removed however the block
+ends. `sudo` may ask for your password up to twice. Needs `gcloud auth login` as an
 account with the roles listed under [Firebase](#external-setup). Skip it if you don't have them.
 
 ```bash
 (
-set -e
+set -eo pipefail
 f=~/.config/frict-demo/setup.env; [ "$(stat -c %a "$f")" = 600 ] || { echo "$f: missing or not mode 600" >&2; exit 1; }; set -a; . "$f"; set +a
 : "${BOX:?set BOX in $f}"
 project=frict-auth
 sa=frict-demo-fcm@$project.iam.gserviceaccount.com
+key=/srv/frict/secrets/fcm-sa.json
+staged=frict-demo-fcm-sa.json
 gcloud iam service-accounts describe "$sa" --project "$project" > /dev/null ||
     gcloud iam service-accounts create frict-demo-fcm --project "$project" --display-name "frict-demo FCM sender"
 gcloud projects add-iam-policy-binding "$project" --member "serviceAccount:$sa" \
     --role roles/firebasecloudmessaging.admin --condition None > /dev/null
-if ssh "$BOX" test -s /srv/frict/secrets/fcm-sa.json; then
-    echo "the server already has a key"
-else
+rc=0
+ssh -t "$BOX" "sudo sh -c 'test -s $key || exit 3'" || rc=$?
+case $rc in
+0)  echo "the server already has a key"
+    install= ;;
+3)  trap 'ssh "$BOX" rm -f "$staged"' EXIT
     gcloud iam service-accounts keys create /dev/stdout --iam-account "$sa" --project "$project" |
-        ssh "$BOX" 'install -o 65532 -g 65532 -m 0400 /dev/stdin /srv/frict/secrets/fcm-sa.json'
-fi
-ssh "$BOX" /opt/frict-demo/scripts/frict-env.sh FRICT_FCM_PROJECT_ID=$project FRICT_FCM_CREDENTIALS_FILE=/secrets/fcm-sa.json
+        ssh "$BOX" "rm -f $staged && umask 077 && cat > $staged"
+    install="install -o 65532 -g 65532 -m 0400 $staged $key && " ;;
+*)  exit "$rc" ;;
+esac
+ssh -t "$BOX" "sudo sh -c '${install}/opt/frict-demo/scripts/frict-env.sh FRICT_FCM_PROJECT_ID=$project FRICT_FCM_CREDENTIALS_FILE=/secrets/fcm-sa.json'"
 )
 ```
 
@@ -255,9 +278,12 @@ Service accounts → `frict-demo-fcm` → Keys) stops this server's pushes and n
 Tells frict-server which apps may enroll, and starts the frict-server image you choose. Set in
 demo.env first:
 
-- `FRICT_APP_SIGNING_CERTS` and `FRICT_IOS_APP_IDS`: from [App identities](#external-setup).
-- `FRICT_SERVER_COMMIT`: the full SHA of a frict-server `main` commit. Its image is published
-  when that commit's deploy workflow run passed its build job; the block refuses one that isn't.
+- `FRICT_APP_SIGNING_CERTS` and `FRICT_IOS_APP_IDS`: from [App identities](#external-setup). Set
+  at least one; frict-server refuses enrollments from the platform left empty.
+- `FRICT_SERVER_COMMIT`: the full SHA of a frict-server `main` commit with a published image;
+  the block refuses one without. Only commits that change what the image is built from publish
+  one, so `main`'s newest commit often has none. `/opt/frict-demo/scripts/latest-frict-server.sh` prints the newest
+  that has one.
 
 ```bash
 (
@@ -285,20 +311,22 @@ To move to a newer frict-server, change `FRICT_SERVER_COMMIT` and run it again.
 
 Gets a Let's Encrypt certificate for each name. Let's Encrypt checks each name over port 80, so
 DNS must point at the server and nothing may listen on port 80 yet: run it before step 10 starts
-nginx. Later runs keep certificates not yet due.
+nginx. It first checks with `dig` that both names resolve to this server's addresses only, and
+stops if not. Later runs keep certificates not yet due.
 
 ```bash
 ( set -e; /opt/frict-demo/scripts/certs.sh )
 ```
 
-Expect `Successfully received certificate` for each name, or `Certificate not yet due for renewal`. A failed challenge usually means DNS
-doesn't point here yet, or port 80 is closed.
+Expect `DNS ok: …`, then `Successfully received certificate` for each name, or `Certificate not
+yet due for renewal`. A failed challenge usually means port 80 is closed.
 
 ### 10. Start (server, as root)
 
 Starts Authentik and nginx, applies the blueprint, turns off access to applications without an
-access rule, and installs the timer that renews certificates twice a day. Authentik's first start
-takes a few minutes. Run it again after every `git pull` (step 2).
+access rule, and installs the timer that renews certificates twice a day. A dry run of that renewal
+proves that renewing through nginx works, which step 9 (without nginx) didn't. Authentik's first
+start takes a few minutes. Run it again after every `git pull` (step 2).
 
 ```bash
 (
@@ -309,28 +337,34 @@ install -m 644 systemd/frict-demo-renew.service systemd/frict-demo-renew.timer /
 systemctl daemon-reload
 systemctl enable --now frict-demo-renew.timer
 systemctl start frict-demo-renew.service
+scripts/renew-certs.sh --dry-run
 systemctl list-timers frict-demo-renew.timer --no-pager
 )
 ```
 
-Expect `applied frict-demo/frict-demo.yaml`, `core_default_app_access: False` and the timer's next
-run. If the blueprint doesn't apply within 300 s, the block prints Authentik's errors; container
-logs are in `docker compose logs server worker`.
+Expect `applied frict-demo/frict-demo.yaml`, `core_default_app_access: False`,
+`Congratulations, all simulated renewals succeeded` and the timer's next run. If the blueprint
+doesn't apply within 300 s, the block prints Authentik's errors; container logs are in `docker compose --env-file /etc/frict-demo/demo.env logs server worker`, run in
+`/opt/frict-demo`.
 
 ### 11. Duo TLS check (server, as root)
 
 Authentik's Duo client trusts only its own CA bundle, so `compose.yaml` replaces it with the
-system's. This checks that both Authentik containers accept frict-server's certificate.
+system's. This checks that both Authentik containers accept frict-server's certificate. The check
+script comes from frict-server at `FRICT_SERVER_COMMIT`, the commit step 8 deployed.
 
 ```bash
 (
 set -e
+cd /opt/frict-demo
+. scripts/lib.sh
+load_demo_env
 src=$(mktemp -d)
 trap 'rm -rf "${src:?}"' EXIT
-git clone -q --depth 1 https://github.com/frict-auth/frict-server "$src"
-host=$(sed -n "s/^API_HOST=//p" /etc/frict-demo/demo.env | tr -d "'")
-cd /opt/frict-demo
-for s in server worker; do "$src/scripts/duo-tls-check.sh" "$(docker compose ps -q "$s")" "https://${host:?}"; done
+git -C "$src" init -q
+git -C "$src" fetch -q --depth 1 https://github.com/frict-auth/frict-server "${FRICT_SERVER_COMMIT:?}"
+git -C "$src" checkout -q FETCH_HEAD
+for s in server worker; do "$src/scripts/duo-tls-check.sh" "$(compose ps -q "$s")" "https://${API_HOST:?}"; done
 )
 ```
 
@@ -353,7 +387,8 @@ Walks the path a visitor takes:
 3. Sign in again and approve the push.
 4. `https://IDP_HOST/whoami` shows your username.
 
-No email: the worker's log (`docker compose logs worker`) shows the SMTP error. No push: open the
+No email: the worker's log (in `/opt/frict-demo`,
+`docker compose --env-file /etc/frict-demo/demo.env logs worker`) shows the SMTP error. No push: open the
 app to approve (it polls while open), then check step 7.
 
 ## Updates and backups

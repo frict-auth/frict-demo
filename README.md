@@ -34,4 +34,20 @@ in with it, and the frict-server it uses. Accounts expire after 30 days.
   and signs up, enrolls, signs in and waits for the account's deletion. CI runs it on every pull
   request.
 
+## Run Frict yourself
+
+To add Frict to your own Authentik, start with frict-server's
+[docs/install.md](https://github.com/frict-auth/frict-server/blob/main/docs/install.md), and read
+its [limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md#limits) first.
+The ones that decide whether it fits:
+
+- The published apps get pushes only from a server holding their publisher's Firebase key. On
+  your server, users open the app to approve, unless you build and publish the apps against your
+  own Firebase project.
+- frict-server enrolls only the app builds you list: the Android build's signing-certificate
+  digests, the iOS build's App ID.
+- Free software under the GNU GPL v3, with no support.
+
+To run a copy of this demo instead, follow [docs/setup.md](docs/setup.md).
+
 Duo is a trademark of Cisco Systems, Inc. Frict is not affiliated with or endorsed by Cisco or Duo.
