@@ -24,7 +24,7 @@ Authentik objects that Authentik applies on start.
 **frict-server** speaks Duo's Auth API, the protocol Authentik's built-in *Duo stages* use to
 talk to Duo Security. Here they talk to frict-server instead: the *Duo setup stage* shows a QR
 code the Frict app scans to enroll, and the *Duo validation stage* asks frict-server to push a
-sign-in request and waits up to 150 s for the answer. How frict-server works and what it can't
+sign-in request and waits for the answer (60 s by default, `FRICT_CHALLENGE_TTL`). How frict-server works and what it can't
 do: [design.md](https://github.com/frict-auth/frict-server/blob/main/docs/design.md).
 
 **Firebase Cloud Messaging (FCM)** wakes the phone. frict-server sends a message to the app's
@@ -36,44 +36,45 @@ request from frict-server and answers it, signed with a key made at enrollment.
 flowchart LR
     browser([Browser])
     phone([Phone with Frict])
-    dns[Cloudflare DNS]
-    turnstile[Cloudflare Turnstile]
-    le[Let's Encrypt]
-    smtp[SMTP provider]
-    hibp[Have I Been Pwned]
-    fcm[Firebase Cloud Messaging]
-    apns[APNs]
-    google[Google key attestation<br>revocation list]
 
-    subgraph host [Server]
-        nginx["nginx :80 :443<br>TLS for IDP_HOST and API_HOST"]
-        certbot[certbot]
-        subgraph authentik [Authentik]
-            akserver["server<br>flows, embedded outpost"]
-            akworker[worker]
-            pg[(PostgreSQL)]
-        end
-        frict["frict-server"]
+    subgraph cloudflare [Cloudflare]
+        dns[DNS]
+        turnstile[Turnstile]
     end
 
-    dns -. "IDP_HOST, API_HOST" .-> host
+    subgraph host [Server]
+        nginx["nginx<br>TLS for IDP_HOST, API_HOST"]
+        certbot[certbot]
+        subgraph authentik [Authentik]
+            direction TB
+            akserver[server]
+            akworker[worker]
+            pg[(PostgreSQL)]
+            akserver --> pg
+            akworker --> pg
+        end
+        frict[frict-server]
+    end
+
+    le[Let's Encrypt]
+    smtp[SMTP provider]
+    fcm[Firebase Cloud Messaging]
+    apns[APNs]
+
     browser -- "HTTPS IDP_HOST" --> nginx
-    browser -- "captcha widget" --> turnstile
+    browser -- captcha --> turnstile
     browser -. "QR code, scanned" .-> phone
-    nginx -- "127.0.0.1:9000" --> akserver
+    phone -- "signed HTTPS API_HOST" --> nginx
+    dns -. "IDP_HOST, API_HOST" .-> nginx
+    nginx -- "127.0.0.1:9000" --> authentik
     nginx -- "127.0.0.1:8081" --> frict
-    akserver --> pg
-    akworker --> pg
     authentik -- "Duo Auth API, HTTPS API_HOST" --> nginx
     authentik -- "captcha check" --> turnstile
     authentik -- "sign-up email" --> smtp
-    authentik -- "password check" --> hibp
-    phone -- "signed HTTPS API_HOST" --> nginx
-    frict -- "push" --> fcm
-    fcm -- "Android" --> phone
-    fcm --> apns -- "iPhone" --> phone
-    frict -- "Android enrollment check" --> google
-    certbot -- "ACME" --> le
+    frict -- push --> fcm
+    fcm -- Android --> phone
+    fcm --> apns -- iPhone --> phone
+    certbot -- ACME --> le
     le -. "HTTP check :80" .-> nginx
 ```
 
@@ -81,8 +82,9 @@ Everything runs in Docker. Authentik and nginx are this repository's `compose.ya
 is a separate Compose project in `/srv/frict`, installed by its own installer. nginx terminates
 TLS for both names and passes the client's address on, so it must be reached directly, not through
 a CDN. Authentik reaches frict-server by its public name, like any Duo client. The *embedded
-outpost* is the part of Authentik that answers nginx's "is this visitor signed in?" check for
-`/whoami`.
+outpost* is the part of Authentik server that answers nginx's "is this visitor signed in?" check
+for `/whoami`. Not drawn: Authentik checks sign-up passwords against Have I Been Pwned, and
+frict-server checks Android enrollments against Google's key attestation revocation list.
 
 ## Before you start
 
@@ -95,7 +97,7 @@ only if you read the Android app's signing digests from a phone (step 8).
 
 **Given**: frict-server images are published at `ghcr.io/frict-auth/frict-server`, and the Frict
 app is on Google Play and TestFlight. Pushes reach those apps only from a server holding the FCM
-key of the Firebase project they are built against, so only that project's owners can do step 7.
+key of the Firebase project they are built against, so only people with access to that project can do step 7.
 Anyone else skips it, and users open the app to approve
 ([design.md, Limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md#limits)).
 
@@ -116,7 +118,7 @@ server. In Cloudflare, set both to **DNS only** (grey cloud): a proxied name end
 so nginx would see Cloudflare's address instead of the visitor's (the address the phone shows on
 each request), and Authentik's Duo client must get frict-server's own certificate
 ([install.md, Requirements](https://github.com/frict-auth/frict-server/blob/main/docs/install.md#requirements)).
-Check with `dig +short IDP_HOST` from anywhere: expect the server's address.
+Check each name with `dig +short` from anywhere: expect the server's address.
 
 **Turnstile.** Cloudflare's captcha, which needs a Cloudflare account but not Cloudflare DNS.
 Dashboard → Turnstile → Add widget: hostname `IDP_HOST`, widget mode Managed. Keep the site key
@@ -144,9 +146,10 @@ admin must lift it for this project.
 - iOS: the TestFlight build's App ID, `TEAMID.bundleid`, from the Identifiers list of the Apple
   Developer account that publishes it.
 
-**Let's Encrypt** needs no account set up: certbot registers on first run (step 9). It does need
-an email address (`ACME_EMAIL`); Let's Encrypt no longer sends expiry warnings, so the renewal
-timer (step 10) is the only thing keeping certificates current.
+**Let's Encrypt** needs no account set up: certbot registers on first run (step 9) with
+`ACME_EMAIL`. Let's Encrypt doesn't store that address with the account; it forwards it to its
+parent ISRG's mailing list, which may send one onboarding email. It sends no expiry warnings, so
+the renewal timer (step 10) is the only thing keeping certificates current.
 
 ## Steps
 
