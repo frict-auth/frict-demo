@@ -308,8 +308,9 @@ yet due for renewal`. A failed challenge usually means port 80 is closed.
 ### 10. Start (server, as root)
 
 Starts Authentik and nginx, applies the blueprint, turns off access to applications without an
-access rule, and installs the timer that renews certificates twice a day. Authentik's first start
-takes a few minutes. Run it again after every `git pull` (step 2).
+access rule, and installs the timer that renews certificates twice a day. A dry run of that renewal
+proves that renewing through nginx works, which step 9 (without nginx) didn't. Authentik's first
+start takes a few minutes. Run it again after every `git pull` (step 2).
 
 ```bash
 (
@@ -320,13 +321,14 @@ install -m 644 systemd/frict-demo-renew.service systemd/frict-demo-renew.timer /
 systemctl daemon-reload
 systemctl enable --now frict-demo-renew.timer
 systemctl start frict-demo-renew.service
+scripts/renew-certs.sh --dry-run
 systemctl list-timers frict-demo-renew.timer --no-pager
 )
 ```
 
-Expect `applied frict-demo/frict-demo.yaml`, `core_default_app_access: False` and the timer's next
-run. If the blueprint doesn't apply within 300 s, the block prints Authentik's errors; container
-logs are in `docker compose --env-file /etc/frict-demo/demo.env logs server worker`, run in
+Expect `applied frict-demo/frict-demo.yaml`, `core_default_app_access: False`,
+`Congratulations, all simulated renewals succeeded` and the timer's next run. If the blueprint
+doesn't apply within 300 s, the block prints Authentik's errors; container logs are in `docker compose --env-file /etc/frict-demo/demo.env logs server worker`, run in
 `/opt/frict-demo`.
 
 ### 11. Duo TLS check (server, as root)
