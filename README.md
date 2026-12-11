@@ -24,7 +24,8 @@ This repository is the public demo: an Authentik instance at
 `auth.frict.app` where anyone can sign up, enroll the Frict app and sign
 in with it, and the frict-server it uses. Accounts expire after 30 days.
 
-- [docs/setup.md](docs/setup.md): what the demo is made of, and how to stand up your own.
+- [docs/architecture.md](docs/architecture.md): what the demo is made of, and why.
+- [docs/setup.md](docs/setup.md): stand up your own.
 - `e2e/run.sh`: runs the stack with test keys, a local mail sink and frict-server's fake phone,
   and signs up, enrolls, signs in and waits for the account's deletion. CI runs it on every pull
   request.

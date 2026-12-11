@@ -14,77 +14,8 @@ At the end you have, on one server:
 
 Expect about an hour of hands-on work once the external accounts below exist, plus waiting for DNS.
 
-## What you're building
-
-**Authentik** is the identity provider: it shows the sign-up and sign-in pages. Its behaviour is
-a set of *flows*, each a sequence of *stages* (a form, a captcha, an email, a second factor).
-This repository configures it with a *blueprint*, `blueprints/frict-demo.yaml`: a YAML file of
-Authentik objects that Authentik applies on start.
-
-**frict-server** speaks Duo's Auth API, the protocol Authentik's built-in *Duo stages* use to
-talk to Duo Security. Here they talk to frict-server instead: the *Duo setup stage* shows a QR
-code the Frict app scans to enroll, and the *Duo validation stage* asks frict-server to push a
-sign-in request and waits for the answer (60 s by default, `FRICT_CHALLENGE_TTL`). How frict-server works and what it can't
-do: [design.md](https://github.com/frict-auth/frict-server/blob/main/docs/design.md).
-
-**Firebase Cloud Messaging (FCM)** wakes the phone. frict-server sends a message to the app's
-*FID* (Firebase installation ID, which the app registers at enrollment); FCM delivers it to
-Android directly and to iPhones through Apple's push service (APNs). The phone then fetches the
-request from frict-server and answers it, signed with a key made at enrollment.
-
-```mermaid
-flowchart LR
-    browser([Browser])
-    phone([Phone with Frict])
-
-    subgraph cloudflare [Cloudflare]
-        dns[DNS]
-        turnstile[Turnstile]
-    end
-
-    subgraph host [Server]
-        nginx["nginx<br>TLS for IDP_HOST, API_HOST"]
-        certbot[certbot]
-        subgraph authentik [Authentik]
-            direction TB
-            akserver[server]
-            akworker[worker]
-            pg[(PostgreSQL)]
-            akserver --> pg
-            akworker --> pg
-        end
-        frict[frict-server]
-    end
-
-    le[Let's Encrypt]
-    smtp[SMTP provider]
-    fcm[Firebase Cloud Messaging]
-    apns[APNs]
-
-    browser -- "HTTPS IDP_HOST" --> nginx
-    browser -- captcha --> turnstile
-    browser -. "QR code, scanned" .-> phone
-    phone -- "signed HTTPS API_HOST" --> nginx
-    dns -. "IDP_HOST, API_HOST" .-> nginx
-    nginx -- "127.0.0.1:9000" --> authentik
-    nginx -- "127.0.0.1:8081" --> frict
-    authentik -- "Duo Auth API, HTTPS API_HOST" --> nginx
-    authentik -- "captcha check" --> turnstile
-    authentik -- "sign-up email" --> smtp
-    frict -- push --> fcm
-    fcm -- Android --> phone
-    fcm --> apns -- iPhone --> phone
-    certbot -- ACME --> le
-    le -. "HTTP check :80" .-> nginx
-```
-
-Everything runs in Docker. Authentik and nginx are this repository's `compose.yaml`; frict-server
-is a separate Compose project in `/srv/frict`, installed by its own installer. nginx terminates
-TLS for both names and passes the client's address on, so it must be reached directly, not through
-a CDN. Authentik reaches frict-server by its public name, like any Duo client. The *embedded
-outpost* is the part of Authentik server that answers nginx's "is this visitor signed in?" check
-for `/whoami`. Not drawn: Authentik checks sign-up passwords against Have I Been Pwned, and
-frict-server checks Android enrollments against Google's key attestation revocation list.
+New to Authentik, Duo or Frict? Read [architecture.md](architecture.md) first: the pieces, how
+they connect, and the terms this guide uses.
 
 ## Before you start
 
