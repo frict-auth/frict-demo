@@ -131,7 +131,7 @@ Expect the latest commit of `main`.
 
 ### 3. Docker log rotation (server, as root)
 
-Caps container logs so they can't fill the disk. Run it before step 6 starts the first container:
+Caps container logs so they can't fill the disk. Run it before step 8 starts the first container:
 existing containers keep their log settings.
 
 ```bash
