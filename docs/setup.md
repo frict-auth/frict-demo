@@ -21,7 +21,7 @@ they connect, and the terms this guide uses.
 
 **The server**: Ubuntu 24.04 or 26.04 with a public IPv4 address (IPv6 optional), 2 vCPU and 4 GB RAM
 (Authentik alone [needs](https://docs.goauthentik.io/install-config/install/docker-compose/) 2
-vCPU and 2 GB), root SSH from your workstation, ports 22, 80 and 443 reachable.
+vCPU and 2 GB), SSH from your workstation as root or as a user who can `sudo`, ports 22, 80 and 443 reachable.
 
 **The workstation**: `ssh` and `git`; `gcloud` for the FCM key (step 7); `adb` and `apksigner`
 only if you read the Android app's signing digests from a phone (step 8).
@@ -114,7 +114,9 @@ echo "edit $f: BOX"
 )
 ```
 
-Set `BOX` to the server's SSH destination, `root@<address>`. Check with `ssh "$BOX" true`.
+Set `BOX` to the server's SSH destination: `root@<address>`, or `<user>@<address>` for a user who
+can `sudo`. Check with `ssh "$BOX" true`. Steps marked "server, as root" run in a root shell there
+(`sudo -i`).
 
 ### 2. Packages, firewall, repository (server, as root)
 
@@ -233,27 +235,36 @@ set up GitHub deploys, and this demo is deployed by hand (step 8).
 ### 7. FCM sender key (workstation)
 
 Gives frict-server a key that can send pushes through the apps' Firebase project, streamed
-straight to the server; it is never written on the workstation. Needs `gcloud auth login` as an
+straight to the server; it is never written on the workstation. On the server it waits in a
+mode-600 file in `BOX`'s home until `sudo` moves it into place, and is removed however the block
+ends. `sudo` may ask for your password up to twice. Needs `gcloud auth login` as an
 account with the roles listed under [Firebase](#external-setup). Skip it if you don't have them.
 
 ```bash
 (
-set -e
+set -eo pipefail
 f=~/.config/frict-demo/setup.env; [ "$(stat -c %a "$f")" = 600 ] || { echo "$f: missing or not mode 600" >&2; exit 1; }; set -a; . "$f"; set +a
 : "${BOX:?set BOX in $f}"
 project=frict-auth
 sa=frict-demo-fcm@$project.iam.gserviceaccount.com
+key=/srv/frict/secrets/fcm-sa.json
+staged=frict-demo-fcm-sa.json
 gcloud iam service-accounts describe "$sa" --project "$project" > /dev/null ||
     gcloud iam service-accounts create frict-demo-fcm --project "$project" --display-name "frict-demo FCM sender"
 gcloud projects add-iam-policy-binding "$project" --member "serviceAccount:$sa" \
     --role roles/firebasecloudmessaging.admin --condition None > /dev/null
-if ssh "$BOX" test -s /srv/frict/secrets/fcm-sa.json; then
-    echo "the server already has a key"
-else
+rc=0
+ssh -t "$BOX" "sudo sh -c 'test -s $key || exit 3'" || rc=$?
+case $rc in
+0)  echo "the server already has a key"
+    install= ;;
+3)  trap 'ssh "$BOX" rm -f "$staged"' EXIT
     gcloud iam service-accounts keys create /dev/stdout --iam-account "$sa" --project "$project" |
-        ssh "$BOX" 'install -o 65532 -g 65532 -m 0400 /dev/stdin /srv/frict/secrets/fcm-sa.json'
-fi
-ssh "$BOX" /opt/frict-demo/scripts/frict-env.sh FRICT_FCM_PROJECT_ID=$project FRICT_FCM_CREDENTIALS_FILE=/secrets/fcm-sa.json
+        ssh "$BOX" "rm -f $staged && umask 077 && cat > $staged"
+    install="install -o 65532 -g 65532 -m 0400 $staged $key && " ;;
+*)  exit "$rc" ;;
+esac
+ssh -t "$BOX" "sudo sh -c '${install}/opt/frict-demo/scripts/frict-env.sh FRICT_FCM_PROJECT_ID=$project FRICT_FCM_CREDENTIALS_FILE=/secrets/fcm-sa.json'"
 )
 ```
 
