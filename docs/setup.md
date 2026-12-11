@@ -255,7 +255,8 @@ Service accounts → `frict-demo-fcm` → Keys) stops this server's pushes and n
 Tells frict-server which apps may enroll, and starts the frict-server image you choose. Set in
 demo.env first:
 
-- `FRICT_APP_SIGNING_CERTS` and `FRICT_IOS_APP_IDS`: from [App identities](#external-setup).
+- `FRICT_APP_SIGNING_CERTS` and `FRICT_IOS_APP_IDS`: from [App identities](#external-setup). Set
+  at least one; frict-server refuses enrollments from the platform left empty.
 - `FRICT_SERVER_COMMIT`: the full SHA of a frict-server `main` commit. Its image is published
   when that commit's deploy workflow run passed its build job; the block refuses one that isn't.
 

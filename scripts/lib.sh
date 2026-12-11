@@ -22,8 +22,11 @@ load_demo_env() {
     [ "${#kept[@]}" -eq 0 ] || export "${kept[@]}"
     while read -r name; do
         [ -n "${!name:-}" ] || empty+=("$name")
-    done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$REPO/demo.env.example")
+    done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$REPO/demo.env.example" \
+        | grep -vxE 'FRICT_APP_SIGNING_CERTS|FRICT_IOS_APP_IDS')
     [ "${#empty[@]}" -eq 0 ] || die "empty or missing in $DEMO_ENV: ${empty[*]}"
+    [ -n "${FRICT_APP_SIGNING_CERTS:-}${FRICT_IOS_APP_IDS:-}" ] \
+        || die "FRICT_APP_SIGNING_CERTS and FRICT_IOS_APP_IDS are both empty in $DEMO_ENV: set at least one"
     [[ $DEMO_ACCOUNT_DAYS =~ ^[0-9]+(\.[0-9]+)?$ ]] \
         || die "DEMO_ACCOUNT_DAYS must be a number of days, not '$DEMO_ACCOUNT_DAYS'"
 }
