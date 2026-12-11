@@ -268,8 +268,10 @@ demo.env first:
 
 - `FRICT_APP_SIGNING_CERTS` and `FRICT_IOS_APP_IDS`: from [App identities](#external-setup). Set
   at least one; frict-server refuses enrollments from the platform left empty.
-- `FRICT_SERVER_COMMIT`: the full SHA of a frict-server `main` commit. Its image is published
-  when that commit's deploy workflow run passed its build job; the block refuses one that isn't.
+- `FRICT_SERVER_COMMIT`: the full SHA of a frict-server `main` commit with a published image;
+  the block refuses one without. Only commits that change what the image is built from publish
+  one, so `main`'s newest commit often has none. `/opt/frict-demo/scripts/latest-frict-server.sh` prints the newest
+  that has one.
 
 ```bash
 (
