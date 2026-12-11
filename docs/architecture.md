@@ -5,7 +5,7 @@ What the demo is made of and why each piece is there. [setup.md](setup.md) build
 ## Terms
 
 **Authentik** is the identity provider: it shows the sign-up and sign-in pages. Its behaviour is
-a set of *flows*, each a sequence of *stages* (a form, a captcha, an email, a second factor).
+a set of *flows*, each a sequence of *stages* (a form, a captcha, a second factor).
 This repository configures it with a *blueprint*, `blueprints/frict-demo.yaml`: a YAML file of
 Authentik objects that Authentik applies on start.
 
@@ -47,7 +47,6 @@ flowchart LR
     end
 
     le[Let's Encrypt]
-    smtp[SMTP provider]
     fcm[Firebase Cloud Messaging]
     apns[APNs]
 
@@ -60,7 +59,6 @@ flowchart LR
     nginx -- "127.0.0.1:8081" --> frict
     authentik -- "Duo Auth API, HTTPS API_HOST" --> nginx
     authentik -- "captcha check" --> turnstile
-    authentik -- "sign-up email" --> smtp
     frict -- push --> fcm
     fcm -- Android --> phone
     fcm --> apns -- iPhone --> phone
@@ -82,8 +80,7 @@ frict-server checks Android enrollments against Google's key attestation revocat
 |---|---|
 | nginx | One TLS endpoint for both names; passes the visitor's address to Authentik and frict-server, and holds Authentik's sign-in request open while the phone answers |
 | certbot, Let's Encrypt | Certificates for both names that Authentik's Duo client and browsers accept |
-| Authentik worker | Runs Authentik's background tasks: sending the sign-up email, deleting expired accounts |
+| Authentik worker | Runs Authentik's background tasks, such as deleting expired accounts |
 | PostgreSQL | Authentik's database |
 | Turnstile | Keeps bots off the public sign-up form |
-| SMTP provider | Delivers the sign-up confirmation email, so each account has a working address |
 | FCM, APNs | Wake the phone; without them, users open the app to approve |

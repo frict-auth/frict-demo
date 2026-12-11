@@ -51,7 +51,6 @@ server {
         auth_request_set $auth_cookie $upstream_http_set_cookie;
         add_header Set-Cookie $auth_cookie;
         auth_request_set $ak_username $upstream_http_x_authentik_username;
-        auth_request_set $ak_email $upstream_http_x_authentik_email;
         set $demo_account_days "${DEMO_ACCOUNT_DAYS}";
         root /usr/share/nginx/demo;
         ssi on;

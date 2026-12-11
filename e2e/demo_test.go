@@ -1,10 +1,10 @@
 //go:build demo
 
 // Package demo drives the demo stack the way a visitor does, through nginx:
-// sign-up with captcha, the emailed link leading into Frict enrollment with a
-// fake phone and a push it must approve, a push login, enrollment from user
-// settings, the demo application, an application with no bindings, and the
-// account's expiry. e2e/run.sh copies
+// sign-up with captcha into Frict enrollment with a fake phone and a push it
+// must approve, a push login, enrollment at sign-in and from user settings, the
+// demo application, an application with no bindings, and the account's expiry.
+// e2e/run.sh copies
 // this file into a frict-server checkout at a pinned commit so that it can use
 // frict-server's fake phone (internal/fakephone), and runs it there.
 package demo
@@ -23,7 +23,6 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,7 +37,6 @@ const turnstileTestToken = "XXXX.DUMMY.TOKEN.XXXX"
 var env struct {
 	idpHost, apiHost string
 	adminToken       string
-	mailpit          string
 	accountDays      float64
 	tlsClient        *http.Transport
 	suffix           string
@@ -55,7 +53,7 @@ func TestMain(m *testing.M) {
 func setup() error {
 	for name, dst := range map[string]*string{
 		"DEMO_IDP_HOST": &env.idpHost, "DEMO_API_HOST": &env.apiHost,
-		"DEMO_ADMIN_TOKEN": &env.adminToken, "DEMO_MAILPIT_URL": &env.mailpit,
+		"DEMO_ADMIN_TOKEN": &env.adminToken,
 	} {
 		if *dst = os.Getenv(name); *dst == "" {
 			return fmt.Errorf("%s must be set (use e2e/run.sh)", name)
@@ -125,10 +123,12 @@ func admin(method, path string, body, out any) error {
 
 // challenge is the subset of Authentik's flow challenge JSON the tests read.
 type challenge struct {
-	Component        string `json:"component"`
-	To               string `json:"to"`
-	ActivationCode   string `json:"activation_code"`
-	Token            string `json:"token"`
+	Component      string `json:"component"`
+	To             string `json:"to"`
+	ActivationCode string `json:"activation_code"`
+	Fields         []struct {
+		InitialValue string `json:"initial_value"`
+	} `json:"fields"`
 	DeviceChallenges []struct {
 		DeviceClass string          `json:"device_class"`
 		DeviceUID   json.RawMessage `json:"device_uid"`
@@ -302,15 +302,15 @@ func TestInitialSetupClosed(t *testing.T) {
 }
 
 // signUp runs the sign-up form as a new visitor and returns the user it
-// creates, inactive until the emailed link is used.
-func signUp(t *testing.T, username, email, pw string) user {
+// creates, and the browser at the next stage, the get-Frict page.
+func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 	t.Helper()
 	b := newBrowser(t, "demo-enrollment", "")
 	b.expect(b.do("GET", nil), "ak-stage-captcha")
 	b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": turnstileTestToken}), "ak-stage-prompt")
 	signup := func(name, pass string) challenge {
 		return b.do("POST", map[string]any{
-			"component": "ak-stage-prompt", "username": name, "email": email,
+			"component": "ak-stage-prompt", "username": name,
 			"password": pass, "password_repeat": pass,
 		})
 	}
@@ -323,29 +323,26 @@ func signUp(t *testing.T, username, email, pw string) user {
 			t.Fatalf("%s: sign-up as %q went on: %s", bad.why, bad.name, c.raw)
 		}
 	}
-	b.expect(signup(username, pw), "ak-stage-email")
+	c := signup(username, pw)
 
 	u, ok := findUser(t, username)
-	if !ok || u.IsActive {
-		t.Fatalf("after sign-up: user found %v, active %v; want an inactive user", ok, u.IsActive)
+	if !ok || !u.IsActive {
+		t.Fatalf("after sign-up: user found %v, active %v; want an active user", ok, u.IsActive)
 	}
-	return u
+	return u, b, c
 }
 
-// openLink opens the emailed link in a browser of its own, as on another
-// device, and confirms it. It returns that browser at the next stage, which
-// is Frict enrollment, without a password prompt.
-func openLink(t *testing.T, username, email string) (*browser, challenge) {
-	t.Helper()
-	link := confirmationLink(t, email)
-	b := newBrowser(t, "demo-enrollment", link.RawQuery)
-	// Authentik asks for a click before using the link, so mail scanners can't.
-	c := b.expect(b.do("GET", nil), "ak-stage-consent")
-	c = b.expect(b.do("POST", map[string]any{"component": "ak-stage-consent", "token": c.Token}), "ak-stage-authenticator-duo")
-	if u, _ := findUser(t, username); !u.IsActive {
-		t.Fatal("confirmation link did not activate the user")
+const testerMailto = `href="mailto:contact@frict.app?subject=Frict%20tester%20request&amp;body=`
+
+// getFrict checks that c is the page saying where to get the app, with the
+// tester-request link, continues, and expects Frict enrollment next.
+func getFrict(b *browser, c challenge) challenge {
+	b.t.Helper()
+	b.expect(c, "ak-stage-prompt")
+	if len(c.Fields) != 1 || !strings.Contains(c.Fields[0].InitialValue, testerMailto) {
+		b.t.Fatalf("get-Frict page without the tester-request link %s: %s", testerMailto, c.raw)
 	}
-	return b, c
+	return b.expect(b.do("POST", map[string]any{"component": "ak-stage-prompt"}), "ak-stage-authenticator-duo")
 }
 
 // enroll enrolls a new fake phone from a Duo setup challenge, against
@@ -404,22 +401,20 @@ func expectWhoami(t *testing.T, b *browser, username string) {
 	}
 }
 
-// TestVisitor: a visitor signs up and opens the emailed link in another
-// browser, which goes straight to Frict enrollment and signs in once the
-// fake phone approves a push. They sign in again with a push, enroll a
+// TestVisitor: a visitor signs up, is told where to get Frict, enrolls the
+// fake phone and is signed in once it approves a push. They sign in again with a push, enroll a
 // second phone from user settings, which ends with a push too, open the demo
 // application, are refused an application with no bindings, and are deleted
 // once the account expires.
 func TestVisitor(t *testing.T) {
 	username := "visitor-" + env.suffix
-	email := username + "@example.org"
 	pw := password()
 
 	signedUp := time.Now()
-	checkExpiry(t, signUp(t, username, email, pw), signedUp)
+	u, b, c := signUp(t, username, pw)
+	checkExpiry(t, u, signedUp)
 
-	b, c := openLink(t, username, email)
-	phone, act, c := enroll(t, b, c)
+	phone, act, c := enroll(t, b, getFrict(b, c))
 	_, c = push(t, b, c, phone, act, "approve", "")
 	b.expect(c, "xak-flow-redirect")
 	expectWhoami(t, b, username)
@@ -434,7 +429,7 @@ func TestVisitor(t *testing.T) {
 	// User settings: enrolling a second phone ends with a push, to the first
 	// phone, the device Authentik offers.
 	b.start("frict-setup", "")
-	_, _, c = enroll(t, b, b.expect(b.do("GET", nil), "ak-stage-authenticator-duo"))
+	_, _, c = enroll(t, b, getFrict(b, b.do("GET", nil)))
 	uid, c := push(t, b, c, phone, act, "approve", "")
 	if uid != first {
 		t.Fatalf("settings enrollment pushed to device %s, want the first phone's %s", uid, first)
@@ -449,16 +444,28 @@ func TestVisitor(t *testing.T) {
 // at the push and is not signed in.
 func TestDeniedPushLeavesSignedOut(t *testing.T) {
 	username := "denied-" + env.suffix
-	email := username + "@example.org"
-	signUp(t, username, email, password())
+	_, b, c := signUp(t, username, password())
 
-	b, c := openLink(t, username, email)
-	phone, act, c := enroll(t, b, c)
+	phone, act, c := enroll(t, b, getFrict(b, c))
 	_, c = push(t, b, c, phone, act, "deny", "cancel")
 	b.expect(c, "ak-stage-authenticator-validate")
 	if status, page := b.get(idpURL("/whoami")); status == 200 {
 		t.Fatalf("/whoami after a denied push: 200, want a sign-in page:\n%s", page)
 	}
+}
+
+// TestSignInWithoutFrict: a visitor who leaves sign-up before enrolling
+// Frict enrolls at their next sign-in, approves a push and is signed in.
+func TestSignInWithoutFrict(t *testing.T) {
+	username := "noapp-" + env.suffix
+	pw := password()
+	signUp(t, username, pw)
+
+	b := newBrowser(t, "default-authentication-flow", "next=/")
+	phone, act, c := enroll(t, b, getFrict(b, passwordStep(b, username, pw)))
+	_, c = push(t, b, c, phone, act, "approve", "")
+	b.expect(c, "xak-flow-redirect")
+	expectWhoami(t, b, username)
 }
 
 func passwordStep(b *browser, username, pw string) challenge {
@@ -477,51 +484,6 @@ func checkExpiry(t *testing.T, u user, signedUp time.Time) {
 	want := signedUp.Add(time.Duration(env.accountDays * float64(24*time.Hour)))
 	if d := time.Unix(int64(expires), 0).Sub(want); d < -time.Minute || d > time.Minute {
 		t.Errorf("goauthentik.io/user/expires = %v, want about %d (DEMO_ACCOUNT_DAYS=%v after sign-up)", expires, want.Unix(), env.accountDays)
-	}
-}
-
-var linkRE = regexp.MustCompile(`https://[^\s"<>]+flow_token=[^\s"<>]+`)
-
-// confirmationLink waits for the confirmation email in Mailpit and returns
-// its link.
-func confirmationLink(t *testing.T, to string) *url.URL {
-	t.Helper()
-	deadline := time.Now().Add(time.Minute)
-	for time.Now().Before(deadline) {
-		var list struct {
-			Messages []struct{ ID string }
-		}
-		if getJSON(t, env.mailpit+"/api/v1/search?query="+url.QueryEscape("to:"+to), &list); len(list.Messages) > 0 {
-			var msg struct{ Text, HTML string }
-			getJSON(t, env.mailpit+"/api/v1/message/"+list.Messages[0].ID, &msg)
-			m := linkRE.FindString(msg.Text + msg.HTML)
-			if m == "" {
-				t.Fatalf("no confirmation link in the email to %s:\n%s\n%s", to, msg.Text, msg.HTML)
-			}
-			u, err := url.Parse(strings.ReplaceAll(m, "&amp;", "&"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if u.Host != env.idpHost {
-				t.Fatalf("confirmation link host %q, want %q", u.Host, env.idpHost)
-			}
-			return u
-		}
-		time.Sleep(time.Second)
-	}
-	t.Fatalf("no email to %s within a minute", to)
-	return nil
-}
-
-func getJSON(t *testing.T, target string, out any) {
-	t.Helper()
-	resp, err := http.Get(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		t.Fatalf("%s: %v", target, err)
 	}
 }
 
@@ -621,12 +583,13 @@ func expectUnboundAppRefused(t *testing.T, b *browser) {
 	t.Fatalf("authorize %s: %d %s, want Authentik's access-denied page", clientID, resp.StatusCode, resp.Header.Get("Location"))
 }
 
-// expectDeleted waits for Authentik's clean_temporary_users task, which runs
-// every 5 minutes, to delete the user after it expires.
+// expectDeleted waits for Authentik's clean_temporary_users task, scheduled
+// at minutes 9-59/5 (up to 10 minutes apart), to delete the user after it
+// expires.
 func expectDeleted(t *testing.T, username string, signedUp time.Time) {
 	t.Helper()
 	expires := signedUp.Add(time.Duration(env.accountDays * float64(24*time.Hour)))
-	deadline := expires.Add(7 * time.Minute)
+	deadline := expires.Add(11 * time.Minute)
 	for time.Now().Before(deadline) {
 		if _, ok := findUser(t, username); !ok {
 			t.Logf("%s deleted %s after it expired", username, time.Since(expires).Round(time.Second))
@@ -634,5 +597,5 @@ func expectDeleted(t *testing.T, username string, signedUp time.Time) {
 		}
 		time.Sleep(10 * time.Second)
 	}
-	t.Fatalf("%s still exists 7 minutes after it should have expired", username)
+	t.Fatalf("%s still exists 11 minutes after it should have expired", username)
 }

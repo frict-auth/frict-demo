@@ -12,7 +12,7 @@ trap 'rm -rf "${tmp:?}"' EXIT
 
 # demo.env.example with every empty value set, as scripts/lib.sh requires.
 test_env() {
-    sed -e "s/=''$/=ci-$(openssl rand -hex 8)/" -e 's/^SMTP_FROM=.*/SMTP_FROM=ci@example.org/' demo.env.example > "$tmp/demo.env"
+    sed -e "s/=''$/=ci-$(openssl rand -hex 8)/" demo.env.example > "$tmp/demo.env"
     chmod 600 "$tmp/demo.env"
 }
 

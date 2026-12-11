@@ -1,8 +1,8 @@
 #!/bin/bash
 # Usage: e2e/run.sh
 # Runs the demo stack as scripts/up.sh starts it on the server, with a test CA instead of Let's
-# Encrypt, Turnstile's test keys, Mailpit for email and frict-server built from FRICT_SERVER_COMMIT,
-# then drives it with e2e/demo_test.go. Needs Docker, Go, openssl, and ports 80, 443, 8025, 8081
+# Encrypt, Turnstile's test keys and frict-server built from FRICT_SERVER_COMMIT,
+# then drives it with e2e/demo_test.go. Needs Docker, Go, openssl, and ports 80, 443, 8081
 # and 9000 free on this host. Leaves the logs in EVIDENCE_DIR (default e2e/work/logs) and tears
 # both stacks down.
 #   DEMO_ACCOUNT_DAYS  account lifetime under test (default 0.002, about 3 minutes)
@@ -36,9 +36,6 @@ sed -e "s/^ACME_EMAIL=.*/ACME_EMAIL=e2e@example.org/" \
     -e "s/^DUO_CLIENT_SECRET=.*/DUO_CLIENT_SECRET=$(openssl rand -hex 20)/" \
     -e "s/^TURNSTILE_SITE_KEY=.*/TURNSTILE_SITE_KEY=1x00000000000000000000AA/" \
     -e "s/^TURNSTILE_SECRET_KEY=.*/TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA/" \
-    -e "s/^SMTP_HOST=.*/SMTP_HOST=mailpit/" -e "s/^SMTP_PORT=.*/SMTP_PORT=1025/" \
-    -e "s/^SMTP_USERNAME=.*/SMTP_USERNAME=e2e/" -e "s/^SMTP_PASSWORD=.*/SMTP_PASSWORD=e2e/" \
-    -e "s/^SMTP_USE_TLS=.*/SMTP_USE_TLS=false/" -e "s/^SMTP_FROM=.*/SMTP_FROM=demo@example.org/" \
     -e "s/^DEMO_ACCOUNT_DAYS=.*/DEMO_ACCOUNT_DAYS=${DEMO_ACCOUNT_DAYS:-0.002}/" \
     -e "s/^FRICT_APP_SIGNING_CERTS=.*/FRICT_APP_SIGNING_CERTS=21:6D:CF:50:A3:00:A0:40:6A:2C:A0:14:84:D2:99:70:1C:70:BF:FA:3C:2C:66:6C:6C:60:44:3C:F1:E8:59:BB/" \
     -e "s/^FRICT_IOS_APP_IDS=.*/FRICT_IOS_APP_IDS=FAKETEAM42.app.frict.ios/" \
@@ -68,7 +65,7 @@ for host in "$IDP_HOST" "$API_HOST"; do
 done
 
 collect() {
-    for svc in server worker postgresql nginx mailpit; do
+    for svc in server worker postgresql nginx; do
         demo logs --no-color --timestamps "$svc" > "$evidence/$svc.log" 2>&1 || echo "logs for $svc failed" >&2
     done
     frict logs --no-color --timestamps > "$evidence/frict-server.log" 2>&1 || echo "logs for frict-server failed" >&2
@@ -89,5 +86,4 @@ mkdir "$work/frict-server/e2e-demo"
 cp "$here/demo_test.go" "$work/frict-server/e2e-demo/"
 cd "$work/frict-server"
 DEMO_IDP_HOST=$IDP_HOST DEMO_API_HOST=$API_HOST DEMO_CA_FILE=$work/ca.pem \
-DEMO_MAILPIT_URL=http://127.0.0.1:8025 \
     go test -tags demo -count=1 -v -timeout 30m ./e2e-demo/ 2>&1 | tee "$evidence/go-test.log"
