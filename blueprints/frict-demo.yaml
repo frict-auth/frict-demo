@@ -38,10 +38,8 @@ entries:
         path: default/flow-default-provider-invalidation.yaml
       required: true
 
-  # Sign-up: captcha, then username, email and password, then an inactive user
-  # that the emailed link activates. The link carries the rest of the flow, so
-  # whoever opens it, in any browser, enrolls Frict, approves a push and is
-  # signed in, without the password.
+  # Sign-up: captcha, then username and password, then Frict enrollment, a push
+  # and sign-in.
   - model: authentik_core.group
     id: demo-users
     identifiers:
@@ -130,17 +128,6 @@ entries:
       placeholder: Username
       order: 0
   - model: authentik_stages_prompt.prompt
-    id: field-email
-    identifiers:
-      name: demo-field-email
-    attrs:
-      field_key: email
-      label: Email
-      type: email
-      required: true
-      placeholder: Email
-      order: 1
-  - model: authentik_stages_prompt.prompt
     id: field-password
     identifiers:
       name: demo-field-password
@@ -169,7 +156,6 @@ entries:
     attrs:
       fields:
         - !KeyOf field-username
-        - !KeyOf field-email
         - !KeyOf field-password
         - !KeyOf field-password-repeat
       validation_policies:
@@ -183,21 +169,19 @@ entries:
       name: demo-enrollment-write
     attrs:
       user_creation_mode: always_create
-      create_users_as_inactive: true
       create_users_group: !KeyOf demo-users
       user_type: internal
       user_path_template: users/demo
 
+  # Absent: deleted from a deployment that has them.
+  - model: authentik_stages_prompt.prompt
+    state: absent
+    identifiers:
+      name: demo-field-email
   - model: authentik_stages_email.emailstage
-    id: email
+    state: absent
     identifiers:
       name: demo-enrollment-email
-    attrs:
-      use_global_settings: true
-      activate_user_on_success: true
-      template: email/account_confirmation.html
-      subject: Confirm your Frict demo account
-      token_expiry: minutes=30
 
   - model: authentik_flows.flowstagebinding
     identifiers:
@@ -214,15 +198,11 @@ entries:
       target: !KeyOf enrollment-flow
       stage: !KeyOf user-write
       order: 30
-  - model: authentik_flows.flowstagebinding
-    identifiers:
-      target: !KeyOf enrollment-flow
-      stage: !KeyOf email
-      order: 40
 
   # Frict: Authentik's Duo stages pointed at the demo frict-server. Every
-  # enrollment (sign-up, sign-in, user settings) ends with frict-confirm, a push
-  # the new phone must approve.
+  # enrollment (sign-up, sign-in, user settings) starts with get-frict, which
+  # says where to get the app, and ends with frict-confirm, a push the new phone
+  # must approve.
   - model: authentik_flows.flow
     id: frict-setup-flow
     identifiers:
@@ -244,6 +224,31 @@ entries:
       client_secret: !Env DUO_CLIENT_SECRET
       configure_flow: !KeyOf frict-setup-flow
 
+  # Static fields are rendered as HTML.
+  - model: authentik_stages_prompt.prompt
+    id: field-get-frict
+    identifiers:
+      name: demo-field-get-frict
+    attrs:
+      field_key: get_frict
+      label: Get Frict
+      type: static
+      required: false
+      order: 0
+      initial_value: >-
+        Next, you'll scan a QR code with the Frict app. If this page is open on that phone, tap
+        the link under the QR code instead.<br><br>
+        Don't have Frict? It's in testing: email
+        <a href="mailto:contact@frict.app?subject=Frict%20tester%20request&amp;body=My%20phone%3A%20Android%20or%20iPhone%3F">contact@frict.app</a>
+        to join.
+  - model: authentik_stages_prompt.promptstage
+    id: get-frict
+    identifiers:
+      name: demo-get-frict
+    attrs:
+      fields:
+        - !KeyOf field-get-frict
+
   - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
     id: frict-confirm
     identifiers:
@@ -255,13 +260,24 @@ entries:
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf frict-setup-flow
-      stage: !KeyOf frict-setup
+      stage: !KeyOf get-frict
       order: 0
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf frict-setup-flow
+      stage: !KeyOf frict-setup
+    attrs:
+      order: 5
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf frict-setup-flow
       stage: !KeyOf frict-confirm
       order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrollment-flow
+      stage: !KeyOf get-frict
+      order: 40
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf enrollment-flow
@@ -280,7 +296,7 @@ entries:
 
   # The default authentication flow, so no other flow signs in without Frict.
   # user_fields repeats the default: the serializer rejects an update without it.
-  # A user without Frict (akadmin, or a sign-up left after the email link)
+  # A user without Frict (akadmin, or a sign-up left before enrollment)
   # enrolls before the push; the validation stage's own configure action would
   # skip the push.
   - model: authentik_stages_identification.identificationstage
@@ -295,6 +311,20 @@ entries:
       name: demo-user-without-frict
     attrs:
       expression: return not ak_user_has_authenticator(request.user, "duo")
+  - model: authentik_flows.flowstagebinding
+    id: signin-get-frict
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf get-frict
+      order: 24
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf signin-get-frict
+      policy: !KeyOf no-frict-policy
+      order: 0
   - model: authentik_flows.flowstagebinding
     id: signin-frict-setup
     identifiers:

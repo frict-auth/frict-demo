@@ -26,7 +26,7 @@ in with it, and the frict-server it uses. Accounts expire after 30 days.
 
 - [docs/architecture.md](docs/architecture.md): what the demo is made of, and why.
 - [docs/setup.md](docs/setup.md): stand up your own.
-- `e2e/run.sh`: runs the stack with test keys, a local mail sink and frict-server's fake phone,
+- `e2e/run.sh`: runs the stack with test keys and frict-server's fake phone,
   and signs up, enrolls, signs in and waits for the account's deletion. CI runs it on every pull
   request.
 

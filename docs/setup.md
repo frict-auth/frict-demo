@@ -40,7 +40,6 @@ Set these up first; each feeds a value into a later step.
 |---|---|---|
 | DNS records | Browsers, phones and Let's Encrypt reach the server by name | Step 9 |
 | Turnstile widget | The captcha on the sign-up form | Step 5 (`TURNSTILE_*`) |
-| SMTP account | Sends the sign-up confirmation email, from a dedicated sender address | Step 5 (`SMTP_*`) |
 | Firebase access | frict-server's key to send pushes | Step 7 |
 | App identities | frict-server enrolls only the genuine apps | Step 8 |
 
@@ -63,13 +62,6 @@ Step 9 checks them before it asks Let's Encrypt.
 **Turnstile.** Cloudflare's captcha, which needs a Cloudflare account but not Cloudflare DNS.
 Dashboard → Turnstile → Add widget: hostname `IDP_HOST`, widget mode Managed. Keep the site key
 and secret key.
-
-**SMTP.** Any provider with authenticated submission on port 587 (STARTTLS). Use a sender address
-of its own (e.g. `noreply@`), not your main contact mailbox: anyone can make the sign-up form mail
-any address, so abuse lands on that account's sending limits and reputation. With Proton Mail,
-SMTP needs a paid plan and an address on your own domain; generate an SMTP token for that address
-in Proton Mail's settings. The address is the username and the sender, the token the
-password. Keep host, username, password and sender address.
 
 **Firebase.** The Firebase project the apps are built against (`frict-auth`). Step 7 creates a
 service account in it with role Firebase Cloud Messaging API Admin
@@ -382,14 +374,11 @@ password under User settings if you like; demo.env's value only sets the first o
 
 Walks the path a visitor takes:
 
-1. `https://IDP_HOST` → Sign up, then confirm the email.
-2. Sign in and scan the QR code with Frict.
-3. Sign in again and approve the push.
-4. `https://IDP_HOST/whoami` shows your username.
+1. `https://IDP_HOST` → Sign up, scan the QR code with Frict and approve the push.
+2. Sign out, sign in again and approve the push.
+3. `https://IDP_HOST/whoami` shows your username.
 
-No email: the worker's log (in `/opt/frict-demo`,
-`docker compose --env-file /etc/frict-demo/demo.env logs worker`) shows the SMTP error. No push: open the
-app to approve (it polls while open), then check step 7.
+No push: open the app to approve (it polls while open), then check step 7.
 
 ## Updates and backups
 

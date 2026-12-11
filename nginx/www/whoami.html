@@ -7,11 +7,11 @@
 </head>
 <body>
 <h1>Signed in with Frict</h1>
-<p>Username: <strong id="username"><!--# echo var="ak_username" --></strong><br>
-Email: <!--# echo var="ak_email" --></p>
+<p>Username: <strong id="username"><!--# echo var="ak_username" --></strong></p>
 <p>Your phone just approved this sign-in with a Frict push. That's the whole demo.</p>
-<p>This site is a public demo of Frict, a Duo-compatible push second factor for
-<a href="https://goauthentik.io">Authentik</a>, the identity provider you signed in to.</p>
+<p>This site is a public demo of Frict, a self-hosted push second factor that stands in for
+Duo's service behind <a href="https://goauthentik.io">Authentik</a>'s Duo stage. Authentik is the
+identity provider you just signed in to.</p>
 <p>Your account is deleted <!--# echo var="demo_account_days" --> days after you signed up,
 with everything Authentik keeps about it: it's a demo, not a service. The demo's Frict server
 deletes sign-in records after about a day, and your phone's enrollment when you remove this
