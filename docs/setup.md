@@ -315,7 +315,8 @@ systemctl list-timers frict-demo-renew.timer --no-pager
 
 Expect `applied frict-demo/frict-demo.yaml`, `core_default_app_access: False` and the timer's next
 run. If the blueprint doesn't apply within 300 s, the block prints Authentik's errors; container
-logs are in `docker compose logs server worker`.
+logs are in `docker compose --env-file /etc/frict-demo/demo.env logs server worker`, run in
+`/opt/frict-demo`.
 
 ### 11. Duo TLS check (server, as root)
 
@@ -328,9 +329,10 @@ set -e
 src=$(mktemp -d)
 trap 'rm -rf "${src:?}"' EXIT
 git clone -q --depth 1 https://github.com/frict-auth/frict-server "$src"
-host=$(sed -n "s/^API_HOST=//p" /etc/frict-demo/demo.env | tr -d "'")
 cd /opt/frict-demo
-for s in server worker; do "$src/scripts/duo-tls-check.sh" "$(docker compose ps -q "$s")" "https://${host:?}"; done
+. scripts/lib.sh
+load_demo_env
+for s in server worker; do "$src/scripts/duo-tls-check.sh" "$(compose ps -q "$s")" "https://${API_HOST:?}"; done
 )
 ```
 
@@ -353,7 +355,8 @@ Walks the path a visitor takes:
 3. Sign in again and approve the push.
 4. `https://IDP_HOST/whoami` shows your username.
 
-No email: the worker's log (`docker compose logs worker`) shows the SMTP error. No push: open the
+No email: the worker's log (in `/opt/frict-demo`,
+`docker compose --env-file /etc/frict-demo/demo.env logs worker`) shows the SMTP error. No push: open the
 app to approve (it polls while open), then check step 7.
 
 ## Updates and backups
