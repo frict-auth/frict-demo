@@ -44,12 +44,21 @@ Set these up first; each feeds a value into a later step.
 | Firebase access | frict-server's key to send pushes | Step 7 |
 | App identities | frict-server enrolls only the genuine apps | Step 8 |
 
-**DNS.** `A` (and, with IPv6, `AAAA`) records for `IDP_HOST` and `API_HOST`, pointing at the
-server. In Cloudflare, set both to **DNS only** (grey cloud): a proxied name ends at Cloudflare,
+**DNS.** Four records, each pointing at the server; leave out the two `AAAA` records if it has
+no IPv6 address:
+
+| Name | Type | Value |
+|---|---|---|
+| `IDP_HOST` | `A` | the server's IPv4 address |
+| `IDP_HOST` | `AAAA` | the server's IPv6 address |
+| `API_HOST` | `A` | the server's IPv4 address |
+| `API_HOST` | `AAAA` | the server's IPv6 address |
+
+In Cloudflare, set all of them to **DNS only** (grey cloud): a proxied name ends at Cloudflare,
 so nginx would see Cloudflare's address instead of the visitor's (the address the phone shows on
 each request), and Authentik's Duo client must get frict-server's own certificate
 ([install.md, Requirements](https://github.com/frict-auth/frict-server/blob/main/docs/install.md#requirements)).
-Check each name with `dig +short` from anywhere: expect the server's address.
+Step 9 checks them before it asks Let's Encrypt.
 
 **Turnstile.** Cloudflare's captcha, which needs a Cloudflare account but not Cloudflare DNS.
 Dashboard → Turnstile → Add widget: hostname `IDP_HOST`, widget mode Managed. Keep the site key
@@ -113,7 +122,7 @@ Installs Docker, opens only SSH, HTTP and HTTPS, and puts this repository in `/o
 (
 set -e
 apt-get update
-apt-get install -y docker.io docker-compose-v2 docker-buildx git unattended-upgrades
+apt-get install -y docker.io docker-compose-v2 docker-buildx git unattended-upgrades bind9-dnsutils
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
@@ -286,14 +295,15 @@ To move to a newer frict-server, change `FRICT_SERVER_COMMIT` and run it again.
 
 Gets a Let's Encrypt certificate for each name. Let's Encrypt checks each name over port 80, so
 DNS must point at the server and nothing may listen on port 80 yet: run it before step 10 starts
-nginx. Later runs keep certificates not yet due.
+nginx. It first checks with `dig` that both names resolve to this server's addresses only, and
+stops if not. Later runs keep certificates not yet due.
 
 ```bash
 ( set -e; /opt/frict-demo/scripts/certs.sh )
 ```
 
-Expect `Successfully received certificate` for each name, or `Certificate not yet due for renewal`. A failed challenge usually means DNS
-doesn't point here yet, or port 80 is closed.
+Expect `DNS ok: …`, then `Successfully received certificate` for each name, or `Certificate not
+yet due for renewal`. A failed challenge usually means port 80 is closed.
 
 ### 10. Start (server, as root)
 
