@@ -1,9 +1,10 @@
 //go:build demo
 
 // Package demo drives the demo stack the way a visitor does, through nginx:
-// sign-up with captcha and email confirmation, Frict enrollment with a fake
-// phone, a push login the phone approves, the demo application, an
-// application with no bindings, and the account's expiry. e2e/run.sh copies
+// sign-up with captcha, the emailed link leading into Frict enrollment with a
+// fake phone and a push it must approve, a push login, enrollment from user
+// settings, the demo application, an application with no bindings, and the
+// account's expiry. e2e/run.sh copies
 // this file into a frict-server checkout at a pinned commit so that it can use
 // frict-server's fake phone (internal/fakephone), and runs it there.
 package demo
@@ -178,6 +179,12 @@ func (b *browser) do(method string, body any) challenge {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", idpURL(""))
 	req.Header.Set("Referer", idpURL("/"))
+	// As Authentik's web interface does; a signed-in session needs it.
+	for _, c := range b.client.Jar.Cookies(req.URL) {
+		if c.Name == "authentik_csrf" {
+			req.Header.Set("X-authentik-CSRF", c.Value)
+		}
+	}
 	resp, err := b.client.Do(req)
 	if err != nil {
 		b.t.Fatal(err)
@@ -294,15 +301,10 @@ func TestInitialSetupClosed(t *testing.T) {
 	t.Fatalf("initial-setup flow is open: %d %s", resp.StatusCode, body)
 }
 
-// TestVisitor: a visitor signs up, confirms the email, enrolls the fake
-// phone at first sign-in, signs in again with a push the phone approves,
-// opens the demo application, is refused an application with no bindings,
-// and is deleted once the account expires.
-func TestVisitor(t *testing.T) {
-	username := "visitor-" + env.suffix
-	email := username + "@example.org"
-	pw := password()
-
+// signUp runs the sign-up form as a new visitor and returns the user it
+// creates, inactive until the emailed link is used.
+func signUp(t *testing.T, username, email, pw string) user {
+	t.Helper()
 	b := newBrowser(t, "demo-enrollment", "")
 	b.expect(b.do("GET", nil), "ak-stage-captcha")
 	b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": turnstileTestToken}), "ak-stage-prompt")
@@ -321,28 +323,35 @@ func TestVisitor(t *testing.T) {
 			t.Fatalf("%s: sign-up as %q went on: %s", bad.why, bad.name, c.raw)
 		}
 	}
-	signedUp := time.Now()
 	b.expect(signup(username, pw), "ak-stage-email")
 
 	u, ok := findUser(t, username)
 	if !ok || u.IsActive {
 		t.Fatalf("after sign-up: user found %v, active %v; want an inactive user", ok, u.IsActive)
 	}
-	checkExpiry(t, u, signedUp)
+	return u
+}
 
+// openLink opens the emailed link in a browser of its own, as on another
+// device, and confirms it. It returns that browser at the next stage, which
+// is Frict enrollment, without a password prompt.
+func openLink(t *testing.T, username, email string) (*browser, challenge) {
+	t.Helper()
 	link := confirmationLink(t, email)
-	confirm := newBrowser(t, "demo-enrollment", link.RawQuery)
+	b := newBrowser(t, "demo-enrollment", link.RawQuery)
 	// Authentik asks for a click before using the link, so mail scanners can't.
-	c := confirm.expect(confirm.do("GET", nil), "ak-stage-consent")
-	confirm.expect(confirm.do("POST", map[string]any{"component": "ak-stage-consent", "token": c.Token}), "xak-flow-redirect")
-	if u, _ = findUser(t, username); !u.IsActive {
+	c := b.expect(b.do("GET", nil), "ak-stage-consent")
+	c = b.expect(b.do("POST", map[string]any{"component": "ak-stage-consent", "token": c.Token}), "ak-stage-authenticator-duo")
+	if u, _ := findUser(t, username); !u.IsActive {
 		t.Fatal("confirmation link did not activate the user")
 	}
+	return b, c
+}
 
-	// First sign-in: Authentik's Duo setup stage, against frict-server.
-	login := newBrowser(t, "default-authentication-flow", "next=/")
-	c = passwordStep(login, username, pw)
-	login.expect(c, "ak-stage-authenticator-duo")
+// enroll enrolls a new fake phone from a Duo setup challenge, against
+// frict-server, and expects the push that confirms it next.
+func enroll(t *testing.T, b *browser, c challenge) (*fakephone.Phone, fakephone.Activation, challenge) {
+	t.Helper()
 	act, err := fakephone.ParseActivation(c.ActivationCode)
 	if err != nil {
 		t.Fatalf("activation_code: %v; challenge %s", err, c.raw)
@@ -357,11 +366,15 @@ func TestVisitor(t *testing.T) {
 	if status, body := phoneDo(t, func(now time.Time) (*http.Request, error) { return phone.EnrollRequest(act, now) }); status != 200 {
 		t.Fatalf("phone enroll: %d %s", status, body)
 	}
-	login.expect(login.do("POST", map[string]any{"component": "ak-stage-authenticator-duo"}), "xak-flow-redirect")
+	c = b.expect(b.do("POST", map[string]any{"component": "ak-stage-authenticator-duo"}), "ak-stage-authenticator-validate")
+	return phone, act, c
+}
 
-	// Second sign-in: a push the phone approves.
-	b = newBrowser(t, "default-authentication-flow", "next=/")
-	c = b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
+// push takes the Duo device a validation challenge offers (Authentik offers
+// one per class: the user's first), has the phone answer its push with
+// decision and reason, and returns the device and the flow's next challenge.
+func push(t *testing.T, b *browser, c challenge, phone *fakephone.Phone, act fakephone.Activation, decision, reason string) (string, challenge) {
+	t.Helper()
 	var uid json.RawMessage
 	for _, dc := range c.DeviceChallenges {
 		if dc.DeviceClass == "duo" {
@@ -371,20 +384,81 @@ func TestVisitor(t *testing.T) {
 	if uid == nil {
 		t.Fatalf("no duo device challenge: %s", c.raw)
 	}
-	approved := make(chan error, 1)
-	go func() { approved <- approve(t, phone, act) }()
-	b.expect(b.do("POST", map[string]any{"component": "ak-stage-authenticator-validate", "duo": uid}), "xak-flow-redirect")
-	if err := <-approved; err != nil {
+	answered := make(chan error, 1)
+	go func() { answered <- answer(t, phone, act, decision, reason) }()
+	next := b.do("POST", map[string]any{"component": "ak-stage-authenticator-validate", "duo": uid})
+	if err := <-answered; err != nil {
 		t.Fatal(err)
 	}
+	return string(uid), next
+}
 
+func expectWhoami(t *testing.T, b *browser, username string) {
+	t.Helper()
 	status, page := b.get(idpURL("/whoami"))
 	if status != 200 || !strings.Contains(page, ">"+username+"<") {
 		t.Fatalf("/whoami: %d, want 200 naming %s:\n%s", status, username, page)
 	}
+	if days := os.Getenv("DEMO_ACCOUNT_DAYS") + " days after you signed up"; !strings.Contains(page, days) {
+		t.Fatalf("/whoami doesn't say %q:\n%s", days, page)
+	}
+}
+
+// TestVisitor: a visitor signs up and opens the emailed link in another
+// browser, which goes straight to Frict enrollment and signs in once the
+// fake phone approves a push. They sign in again with a push, enroll a
+// second phone from user settings, which ends with a push too, open the demo
+// application, are refused an application with no bindings, and are deleted
+// once the account expires.
+func TestVisitor(t *testing.T) {
+	username := "visitor-" + env.suffix
+	email := username + "@example.org"
+	pw := password()
+
+	signedUp := time.Now()
+	checkExpiry(t, signUp(t, username, email, pw), signedUp)
+
+	b, c := openLink(t, username, email)
+	phone, act, c := enroll(t, b, c)
+	_, c = push(t, b, c, phone, act, "approve", "")
+	b.expect(c, "xak-flow-redirect")
+	expectWhoami(t, b, username)
+
+	// Sign-in with password and push.
+	b = newBrowser(t, "default-authentication-flow", "next=/")
+	c = b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
+	first, c := push(t, b, c, phone, act, "approve", "")
+	b.expect(c, "xak-flow-redirect")
+	expectWhoami(t, b, username)
+
+	// User settings: enrolling a second phone ends with a push, to the first
+	// phone, the device Authentik offers.
+	b.start("frict-setup", "")
+	_, _, c = enroll(t, b, b.expect(b.do("GET", nil), "ak-stage-authenticator-duo"))
+	uid, c := push(t, b, c, phone, act, "approve", "")
+	if uid != first {
+		t.Fatalf("settings enrollment pushed to device %s, want the first phone's %s", uid, first)
+	}
+	b.expect(c, "xak-flow-redirect")
 
 	expectUnboundAppRefused(t, b)
 	expectDeleted(t, username, signedUp)
+}
+
+// TestDeniedPushLeavesSignedOut: a sign-up whose first push is denied stays
+// at the push and is not signed in.
+func TestDeniedPushLeavesSignedOut(t *testing.T) {
+	username := "denied-" + env.suffix
+	email := username + "@example.org"
+	signUp(t, username, email, password())
+
+	b, c := openLink(t, username, email)
+	phone, act, c := enroll(t, b, c)
+	_, c = push(t, b, c, phone, act, "deny", "cancel")
+	b.expect(c, "ak-stage-authenticator-validate")
+	if status, page := b.get(idpURL("/whoami")); status == 200 {
+		t.Fatalf("/whoami after a denied push: 200, want a sign-in page:\n%s", page)
+	}
 }
 
 func passwordStep(b *browser, username, pw string) challenge {
@@ -468,8 +542,8 @@ func phoneDo(t *testing.T, sign func(time.Time) (*http.Request, error)) (int, st
 	return resp.StatusCode, strings.TrimSpace(string(body))
 }
 
-// approve waits for the account's push and approves it.
-func approve(t *testing.T, phone *fakephone.Phone, act fakephone.Activation) error {
+// answer waits for the account's push and answers it.
+func answer(t *testing.T, phone *fakephone.Phone, act fakephone.Activation, decision, reason string) error {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		status, body := phoneDo(t, func(now time.Time) (*http.Request, error) { return phone.PendingRequest(act, now) })
@@ -483,10 +557,10 @@ func approve(t *testing.T, phone *fakephone.Phone, act fakephone.Activation) err
 		if len(p.ChallengeIDs) > 0 {
 			id := p.ChallengeIDs[0]
 			status, body = phoneDo(t, func(now time.Time) (*http.Request, error) {
-				return phone.AnswerRequest(act, id, "approve", "", now)
+				return phone.AnswerRequest(act, id, decision, reason, now)
 			})
 			if status != 200 {
-				return fmt.Errorf("approve: %d %s", status, body)
+				return fmt.Errorf("%s: %d %s", decision, status, body)
 			}
 			return nil
 		}

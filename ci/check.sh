@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: ci/check.sh compose|nginx|shellcheck|gitleaks|blueprint
+# Usage: ci/check.sh compose|nginx|shellcheck|gitleaks|blueprint|lib
 # Runs one CI check from anywhere in the repo; CI and local runs use this.
 set -euo pipefail
 
@@ -35,7 +35,7 @@ nginx)
         chmod 644 "$tmp/live/$host/privkey.pem"
     done
     image=$(docker compose --env-file "$tmp/demo.env" config --images | grep /nginx:)
-    docker run --rm -e IDP_HOST -e API_HOST -e 'NGINX_ENVSUBST_FILTER=^(IDP|API)_HOST$' \
+    docker run --rm -e IDP_HOST -e API_HOST -e DEMO_ACCOUNT_DAYS -e 'NGINX_ENVSUBST_FILTER=^(IDP_HOST|API_HOST|DEMO_ACCOUNT_DAYS)$' \
         -v "$PWD/nginx/templates:/etc/nginx/templates:ro" \
         -v "$PWD/nginx/empty.conf:/etc/nginx/conf.d/default.conf:ro" \
         -v "$tmp/live:/etc/letsencrypt/live:ro" \
@@ -61,8 +61,25 @@ blueprint)
     compose up --detach --wait --wait-timeout 600 postgresql worker
     compose exec -T worker ak shell < scripts/settings.py
     ;;
+lib)
+    # load_demo_env: either app identity may be empty, not both.
+    test_env
+    export DEMO_ENV=$tmp/demo.env
+    load() { (. scripts/lib.sh && load_demo_env) 2>&1; }
+    sed -i 's/^FRICT_IOS_APP_IDS=.*/FRICT_IOS_APP_IDS=/' "$tmp/demo.env"
+    load
+    sed -i -e 's/^FRICT_IOS_APP_IDS=.*/FRICT_IOS_APP_IDS=TEAMID.app.frict.ios/' -e 's/^FRICT_APP_SIGNING_CERTS=.*/FRICT_APP_SIGNING_CERTS=/' "$tmp/demo.env"
+    load
+    sed -i 's/^FRICT_IOS_APP_IDS=.*/FRICT_IOS_APP_IDS=/' "$tmp/demo.env"
+    if out=$(load); then
+        echo "load_demo_env accepted both app identities empty" >&2
+        exit 1
+    fi
+    grep -q 'both empty' <<< "$out" || { echo "unexpected refusal: $out" >&2; exit 1; }
+    echo "ok: either app identity may be empty, not both"
+    ;;
 *)
-    echo "usage: $0 compose|nginx|shellcheck|gitleaks|blueprint" >&2
+    echo "usage: $0 compose|nginx|shellcheck|gitleaks|blueprint|lib" >&2
     exit 2
     ;;
 esac
