@@ -40,7 +40,7 @@ Set these up first; each feeds a value into a later step.
 |---|---|---|
 | DNS records | Browsers, phones and Let's Encrypt reach the server by name | Step 9 |
 | Turnstile widget | The captcha on the sign-up form | Step 5 (`TURNSTILE_*`) |
-| SMTP account | Sends the sign-up confirmation email | Step 5 (`SMTP_*`) |
+| SMTP account | Sends the sign-up confirmation email, from a dedicated sender address | Step 5 (`SMTP_*`) |
 | Firebase access | frict-server's key to send pushes | Step 7 |
 | App identities | frict-server enrolls only the genuine apps | Step 8 |
 
@@ -64,7 +64,9 @@ Step 9 checks them before it asks Let's Encrypt.
 Dashboard → Turnstile → Add widget: hostname `IDP_HOST`, widget mode Managed. Keep the site key
 and secret key.
 
-**SMTP.** Any provider with authenticated submission on port 587 (STARTTLS). With Proton Mail,
+**SMTP.** Any provider with authenticated submission on port 587 (STARTTLS). Use a sender address
+of its own (e.g. `noreply@`), not your main contact mailbox: anyone can make the sign-up form mail
+any address, so abuse lands on that account's sending limits and reputation. With Proton Mail,
 SMTP needs a paid plan and an address on your own domain; generate an SMTP token for that address
 in Proton Mail's settings. The address is the username and the sender, the token the
 password. Keep host, username, password and sender address.
