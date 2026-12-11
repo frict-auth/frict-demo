@@ -19,7 +19,7 @@ they connect, and the terms this guide uses.
 
 ## Before you start
 
-**The server**: Ubuntu 24.04 with a public IPv4 address (IPv6 optional), 2 vCPU and 4 GB RAM
+**The server**: Ubuntu 24.04 or 26.04 with a public IPv4 address (IPv6 optional), 2 vCPU and 4 GB RAM
 (Authentik alone [needs](https://docs.goauthentik.io/install-config/install/docker-compose/) 2
 vCPU and 2 GB), root SSH from your workstation, ports 22, 80 and 443 reachable.
 
