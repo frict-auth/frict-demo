@@ -583,12 +583,13 @@ func expectUnboundAppRefused(t *testing.T, b *browser) {
 	t.Fatalf("authorize %s: %d %s, want Authentik's access-denied page", clientID, resp.StatusCode, resp.Header.Get("Location"))
 }
 
-// expectDeleted waits for Authentik's clean_temporary_users task, which runs
-// every 5 minutes, to delete the user after it expires.
+// expectDeleted waits for Authentik's clean_temporary_users task, scheduled
+// at minutes 9-59/5 (up to 10 minutes apart), to delete the user after it
+// expires.
 func expectDeleted(t *testing.T, username string, signedUp time.Time) {
 	t.Helper()
 	expires := signedUp.Add(time.Duration(env.accountDays * float64(24*time.Hour)))
-	deadline := expires.Add(7 * time.Minute)
+	deadline := expires.Add(11 * time.Minute)
 	for time.Now().Before(deadline) {
 		if _, ok := findUser(t, username); !ok {
 			t.Logf("%s deleted %s after it expired", username, time.Since(expires).Round(time.Second))
@@ -596,5 +597,5 @@ func expectDeleted(t *testing.T, username string, signedUp time.Time) {
 		}
 		time.Sleep(10 * time.Second)
 	}
-	t.Fatalf("%s still exists 7 minutes after it should have expired", username)
+	t.Fatalf("%s still exists 11 minutes after it should have expired", username)
 }
