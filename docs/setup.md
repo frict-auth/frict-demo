@@ -322,17 +322,20 @@ logs are in `docker compose --env-file /etc/frict-demo/demo.env logs server work
 ### 11. Duo TLS check (server, as root)
 
 Authentik's Duo client trusts only its own CA bundle, so `compose.yaml` replaces it with the
-system's. This checks that both Authentik containers accept frict-server's certificate.
+system's. This checks that both Authentik containers accept frict-server's certificate. The check
+script comes from frict-server at `FRICT_SERVER_COMMIT`, the commit step 8 deployed.
 
 ```bash
 (
 set -e
-src=$(mktemp -d)
-trap 'rm -rf "${src:?}"' EXIT
-git clone -q --depth 1 https://github.com/frict-auth/frict-server "$src"
 cd /opt/frict-demo
 . scripts/lib.sh
 load_demo_env
+src=$(mktemp -d)
+trap 'rm -rf "${src:?}"' EXIT
+git -C "$src" init -q
+git -C "$src" fetch -q --depth 1 https://github.com/frict-auth/frict-server "${FRICT_SERVER_COMMIT:?}"
+git -C "$src" checkout -q FETCH_HEAD
 for s in server worker; do "$src/scripts/duo-tls-check.sh" "$(compose ps -q "$s")" "https://${API_HOST:?}"; done
 )
 ```
