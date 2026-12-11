@@ -221,16 +221,17 @@ dir=$(mktemp -d)
 trap 'rm -rf "${dir:?}"' EXIT
 cd "$dir"
 curl -fsSLo install.sh -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/frict-auth/frict-server/git/blobs/73bb2d902a1ed2d344ab2e67e3171222b29a212f
-echo '6a21e99f0d3a8cccc58c4c319be4e5f9019dde885f31256ec1bcf6abebcc8773  install.sh' | sha256sum --check --strict
+  https://api.github.com/repos/frict-auth/frict-server/git/blobs/fb0bcdfa3f49c7a6cca2539d1ee98169989b0ace
+echo '10e36aa0f25e57086ce1ae66e264be878a9395637f5737f1499aac89bcfab7fc  install.sh' | sha256sum --check --strict
 bash install.sh "${host:?API_HOST in $f}"
 /opt/frict-demo/scripts/fill-env.sh DUO_CLIENT_ID < <(sed -n 's/^FRICT_CLIENT_ID=//p' /srv/frict/frict.env)
 /opt/frict-demo/scripts/fill-env.sh DUO_CLIENT_SECRET < /srv/frict/secrets/duo-client-secret
 )
 ```
 
-Expect `install.sh: OK`, then the installer's summary. Ignore the `gh` commands it prints: they
-set up GitHub deploys, and this demo is deployed by hand (step 8).
+Expect `install.sh: OK`, `Installed frict-deploy and /srv/frict.`, and values only: `No deploy
+key`, `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` are for GitHub deploys, which this demo doesn't use
+(step 8 deploys by hand); the Duo stage values are the ones the block copies into demo.env.
 
 ### 7. FCM sender key (workstation)
 
