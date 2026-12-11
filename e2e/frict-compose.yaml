@@ -1,0 +1,35 @@
+# frict-server for the e2e, laid out as frict-server's deploy/compose.yaml lays it out on the
+# demo server (project, network, published port, trusted proxy), but built from the pinned
+# commit and accepting the fake phone's test attestation.
+name: frict
+
+services:
+  frict-server:
+    build: ./work/frict-server
+    environment:
+      FRICT_LISTEN: ":8080"
+      FRICT_DB_PATH: /data/frict.db
+      FRICT_CLIENT_SECRET_FILE: /secrets/duo-client-secret
+      FRICT_TRUSTED_PROXIES: 10.231.0.1
+      FRICT_API_HOSTNAME: ${API_HOST:?}
+      FRICT_CLIENT_ID: ${DUO_CLIENT_ID:?}
+      # fakephone.AppVersion.
+      FRICT_MIN_APP_VERSION_ANDROID: "1000"
+      # The fake phone's chains (debug build, test root) and App ID, from e2e/run.sh's demo.env.
+      FRICT_ATTESTATION: emulator
+      FRICT_APP_PACKAGES: app.frict.android.dev
+      FRICT_APP_SIGNING_CERTS: ${FRICT_APP_SIGNING_CERTS:?}
+      FRICT_IOS_APP_IDS: ${FRICT_IOS_APP_IDS:?}
+    ports:
+      - 127.0.0.1:8081:8080
+    tmpfs:
+      - /data:uid=65532,gid=65532,mode=0700
+    volumes:
+      - ./work/frict-secrets:/secrets:ro
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.231.0.0/24
+          gateway: 10.231.0.1

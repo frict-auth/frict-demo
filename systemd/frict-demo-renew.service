@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew the Frict demo's Let's Encrypt certificates
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/frict-demo/scripts/renew-certs.sh

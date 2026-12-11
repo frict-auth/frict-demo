@@ -1,0 +1,564 @@
+//go:build demo
+
+// Package demo drives the demo stack the way a visitor does, through nginx:
+// sign-up with captcha and email confirmation, Frict enrollment with a fake
+// phone, a push login the phone approves, the demo application, an
+// application with no bindings, and the account's expiry. e2e/run.sh copies
+// this file into a frict-server checkout at a pinned commit so that it can use
+// frict-server's fake phone (internal/fakephone), and runs it there.
+package demo
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/frict-auth/frict-server/internal/fakephone"
+)
+
+// Cloudflare's dummy token, which Turnstile's test secret keys accept.
+const turnstileTestToken = "XXXX.DUMMY.TOKEN.XXXX"
+
+var env struct {
+	idpHost, apiHost string
+	adminToken       string
+	mailpit          string
+	accountDays      float64
+	tlsClient        *http.Transport
+	suffix           string
+}
+
+func TestMain(m *testing.M) {
+	if err := setup(); err != nil {
+		fmt.Fprintln(os.Stderr, "demo e2e setup:", err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+func setup() error {
+	for name, dst := range map[string]*string{
+		"DEMO_IDP_HOST": &env.idpHost, "DEMO_API_HOST": &env.apiHost,
+		"DEMO_ADMIN_TOKEN": &env.adminToken, "DEMO_MAILPIT_URL": &env.mailpit,
+	} {
+		if *dst = os.Getenv(name); *dst == "" {
+			return fmt.Errorf("%s must be set (use e2e/run.sh)", name)
+		}
+	}
+	days, err := strconv.ParseFloat(os.Getenv("DEMO_ACCOUNT_DAYS"), 64)
+	if err != nil {
+		return fmt.Errorf("DEMO_ACCOUNT_DAYS: %w", err)
+	}
+	env.accountDays = days
+	caPEM, err := os.ReadFile(os.Getenv("DEMO_CA_FILE"))
+	if err != nil {
+		return fmt.Errorf("DEMO_CA_FILE: %w", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return fmt.Errorf("no certificates in DEMO_CA_FILE")
+	}
+	// Both names are served by nginx on this host's port 443.
+	var d net.Dialer
+	env.tlsClient = &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: roots},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return d.DialContext(ctx, network, "127.0.0.1:443")
+		},
+	}
+	env.suffix = strconv.FormatInt(time.Now().Unix(), 36)
+	return nil
+}
+
+func idpURL(path string) string { return "https://" + env.idpHost + path }
+
+// admin calls the Authentik API with the bootstrap token and decodes a 2xx
+// JSON reply into out (if non-nil).
+func admin(method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, idpURL(path), rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+env.adminToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Transport: env.tlsClient, Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, raw)
+	}
+	if out != nil {
+		return json.Unmarshal(raw, out)
+	}
+	return nil
+}
+
+// challenge is the subset of Authentik's flow challenge JSON the tests read.
+type challenge struct {
+	Component        string `json:"component"`
+	To               string `json:"to"`
+	ActivationCode   string `json:"activation_code"`
+	Token            string `json:"token"`
+	DeviceChallenges []struct {
+		DeviceClass string          `json:"device_class"`
+		DeviceUID   json.RawMessage `json:"device_uid"`
+	} `json:"device_challenges"`
+	ResponseErrors map[string][]struct {
+		String string `json:"string"`
+	} `json:"response_errors"`
+	raw string
+}
+
+// browser is one visitor: a cookie jar, and a flow it runs through the
+// flow executor API as Authentik's login page does.
+type browser struct {
+	t      *testing.T
+	client *http.Client
+	flow   string
+}
+
+func newBrowser(t *testing.T, slug, query string) *browser {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &browser{t: t, client: &http.Client{Jar: jar, Transport: env.tlsClient, Timeout: 5 * time.Minute}}
+	b.start(slug, query)
+	return b
+}
+
+func (b *browser) start(slug, query string) {
+	b.flow = idpURL("/api/v3/flows/executor/" + slug + "/?query=" + url.QueryEscape(query))
+}
+
+func (b *browser) do(method string, body any) challenge {
+	b.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, b.flow, rd)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", idpURL(""))
+	req.Header.Set("Referer", idpURL("/"))
+	resp, err := b.client.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		b.t.Fatalf("%s flow executor: %d %s", method, resp.StatusCode, raw)
+	}
+	var c challenge
+	if err := json.Unmarshal(raw, &c); err != nil {
+		b.t.Fatalf("flow executor returned non-JSON: %s", raw)
+	}
+	c.raw = string(raw)
+	return c
+}
+
+func (b *browser) expect(c challenge, component string) challenge {
+	b.t.Helper()
+	if c.Component != component {
+		b.t.Fatalf("got component %q, want %q; full challenge: %s", c.Component, component, c.raw)
+	}
+	return c
+}
+
+// get fetches an IdP URL, following redirects until a page of Authentik's
+// flow interface, which it runs through the executor before carrying on to
+// where the flow sends it. It returns the final status and body.
+func (b *browser) get(target string) (int, string) {
+	b.t.Helper()
+	for range 20 {
+		req, err := http.NewRequest("GET", target, nil)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		client := *b.client
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := client.Do(req)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode/100 != 3 {
+			return resp.StatusCode, string(raw)
+		}
+		loc, err := resp.Request.URL.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		if slug, ok := strings.CutPrefix(loc.Path, "/if/flow/"); ok {
+			b.start(strings.TrimSuffix(slug, "/"), loc.RawQuery)
+			c := b.do("GET", nil)
+			if c.Component != "xak-flow-redirect" {
+				return 0, c.raw
+			}
+			if loc, err = resp.Request.URL.Parse(c.To); err != nil {
+				b.t.Fatal(err)
+			}
+		}
+		target = loc.String()
+	}
+	b.t.Fatalf("too many redirects, last %s", target)
+	return 0, ""
+}
+
+type user struct {
+	PK         int            `json:"pk"`
+	IsActive   bool           `json:"is_active"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+func findUser(t *testing.T, username string) (user, bool) {
+	t.Helper()
+	var out struct{ Results []user }
+	if err := admin("GET", "/api/v3/core/users/?username="+url.QueryEscape(username), nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Results) == 0 {
+		return user{}, false
+	}
+	return out.Results[0], true
+}
+
+func password() string { return "Demo-" + rand.Text() }
+
+// TestSignupRequiresCaptcha: the sign-up flow opens with the captcha, and
+// an empty token does not get past it.
+func TestSignupRequiresCaptcha(t *testing.T) {
+	b := newBrowser(t, "demo-enrollment", "")
+	b.expect(b.do("GET", nil), "ak-stage-captcha")
+	c := b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": ""}), "ak-stage-captcha")
+	if len(c.ResponseErrors["token"]) == 0 {
+		t.Fatalf("empty captcha token: no error on token: %s", c.raw)
+	}
+}
+
+// TestInitialSetupClosed: nobody can claim akadmin through the initial-setup
+// flow. Once setup is done it answers 404 or access denied.
+func TestInitialSetupClosed(t *testing.T) {
+	resp, err := (&http.Client{Transport: env.tlsClient, Timeout: 30 * time.Second}).Get(idpURL("/api/v3/flows/executor/initial-setup/?query="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	var c challenge
+	if resp.StatusCode == 404 || resp.StatusCode == 200 && json.Unmarshal(body, &c) == nil && c.Component == "ak-stage-access-denied" {
+		return
+	}
+	t.Fatalf("initial-setup flow is open: %d %s", resp.StatusCode, body)
+}
+
+// TestVisitor: a visitor signs up, confirms the email, enrolls the fake
+// phone at first sign-in, signs in again with a push the phone approves,
+// opens the demo application, is refused an application with no bindings,
+// and is deleted once the account expires.
+func TestVisitor(t *testing.T) {
+	username := "visitor-" + env.suffix
+	email := username + "@example.org"
+	pw := password()
+
+	b := newBrowser(t, "demo-enrollment", "")
+	b.expect(b.do("GET", nil), "ak-stage-captcha")
+	b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": turnstileTestToken}), "ak-stage-prompt")
+	signup := func(name, pass string) challenge {
+		return b.do("POST", map[string]any{
+			"component": "ak-stage-prompt", "username": name, "email": email,
+			"password": pass, "password_repeat": pass,
+		})
+	}
+	for _, bad := range []struct{ name, pass, why string }{
+		{"Admin", pw, "username policy"},
+		{"akadmin", pw, "reserved username"},
+		{username, "password1234", "password policy"},
+	} {
+		if c := signup(bad.name, bad.pass); c.Component != "ak-stage-prompt" || len(c.ResponseErrors) == 0 {
+			t.Fatalf("%s: sign-up as %q went on: %s", bad.why, bad.name, c.raw)
+		}
+	}
+	signedUp := time.Now()
+	b.expect(signup(username, pw), "ak-stage-email")
+
+	u, ok := findUser(t, username)
+	if !ok || u.IsActive {
+		t.Fatalf("after sign-up: user found %v, active %v; want an inactive user", ok, u.IsActive)
+	}
+	checkExpiry(t, u, signedUp)
+
+	link := confirmationLink(t, email)
+	confirm := newBrowser(t, "demo-enrollment", link.RawQuery)
+	// Authentik asks for a click before using the link, so mail scanners can't.
+	c := confirm.expect(confirm.do("GET", nil), "ak-stage-consent")
+	confirm.expect(confirm.do("POST", map[string]any{"component": "ak-stage-consent", "token": c.Token}), "xak-flow-redirect")
+	if u, _ = findUser(t, username); !u.IsActive {
+		t.Fatal("confirmation link did not activate the user")
+	}
+
+	// First sign-in: Authentik's Duo setup stage, against frict-server.
+	login := newBrowser(t, "default-authentication-flow", "next=/")
+	c = passwordStep(login, username, pw)
+	login.expect(c, "ak-stage-authenticator-duo")
+	act, err := fakephone.ParseActivation(c.ActivationCode)
+	if err != nil {
+		t.Fatalf("activation_code: %v; challenge %s", err, c.raw)
+	}
+	if act.Host != env.apiHost {
+		t.Fatalf("activation host %q, want %q", act.Host, env.apiHost)
+	}
+	phone, err := fakephone.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := phoneDo(t, func(now time.Time) (*http.Request, error) { return phone.EnrollRequest(act, now) }); status != 200 {
+		t.Fatalf("phone enroll: %d %s", status, body)
+	}
+	login.expect(login.do("POST", map[string]any{"component": "ak-stage-authenticator-duo"}), "xak-flow-redirect")
+
+	// Second sign-in: a push the phone approves.
+	b = newBrowser(t, "default-authentication-flow", "next=/")
+	c = b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
+	var uid json.RawMessage
+	for _, dc := range c.DeviceChallenges {
+		if dc.DeviceClass == "duo" {
+			uid = dc.DeviceUID
+		}
+	}
+	if uid == nil {
+		t.Fatalf("no duo device challenge: %s", c.raw)
+	}
+	approved := make(chan error, 1)
+	go func() { approved <- approve(t, phone, act) }()
+	b.expect(b.do("POST", map[string]any{"component": "ak-stage-authenticator-validate", "duo": uid}), "xak-flow-redirect")
+	if err := <-approved; err != nil {
+		t.Fatal(err)
+	}
+
+	status, page := b.get(idpURL("/whoami"))
+	if status != 200 || !strings.Contains(page, ">"+username+"<") {
+		t.Fatalf("/whoami: %d, want 200 naming %s:\n%s", status, username, page)
+	}
+
+	expectUnboundAppRefused(t, b)
+	expectDeleted(t, username, signedUp)
+}
+
+func passwordStep(b *browser, username, pw string) challenge {
+	b.t.Helper()
+	b.expect(b.do("GET", nil), "ak-stage-identification")
+	b.expect(b.do("POST", map[string]any{"component": "ak-stage-identification", "uid_field": username}), "ak-stage-password")
+	return b.do("POST", map[string]any{"component": "ak-stage-password", "password": pw})
+}
+
+func checkExpiry(t *testing.T, u user, signedUp time.Time) {
+	t.Helper()
+	if u.Attributes["goauthentik.io/user/generated"] != true {
+		t.Errorf("goauthentik.io/user/generated = %v, want true; attributes %v", u.Attributes["goauthentik.io/user/generated"], u.Attributes)
+	}
+	expires, _ := u.Attributes["goauthentik.io/user/expires"].(float64)
+	want := signedUp.Add(time.Duration(env.accountDays * float64(24*time.Hour)))
+	if d := time.Unix(int64(expires), 0).Sub(want); d < -time.Minute || d > time.Minute {
+		t.Errorf("goauthentik.io/user/expires = %v, want about %d (DEMO_ACCOUNT_DAYS=%v after sign-up)", expires, want.Unix(), env.accountDays)
+	}
+}
+
+var linkRE = regexp.MustCompile(`https://[^\s"<>]+flow_token=[^\s"<>]+`)
+
+// confirmationLink waits for the confirmation email in Mailpit and returns
+// its link.
+func confirmationLink(t *testing.T, to string) *url.URL {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
+		var list struct {
+			Messages []struct{ ID string }
+		}
+		if getJSON(t, env.mailpit+"/api/v1/search?query="+url.QueryEscape("to:"+to), &list); len(list.Messages) > 0 {
+			var msg struct{ Text, HTML string }
+			getJSON(t, env.mailpit+"/api/v1/message/"+list.Messages[0].ID, &msg)
+			m := linkRE.FindString(msg.Text + msg.HTML)
+			if m == "" {
+				t.Fatalf("no confirmation link in the email to %s:\n%s\n%s", to, msg.Text, msg.HTML)
+			}
+			u, err := url.Parse(strings.ReplaceAll(m, "&amp;", "&"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if u.Host != env.idpHost {
+				t.Fatalf("confirmation link host %q, want %q", u.Host, env.idpHost)
+			}
+			return u
+		}
+		time.Sleep(time.Second)
+	}
+	t.Fatalf("no email to %s within a minute", to)
+	return nil
+}
+
+func getJSON(t *testing.T, target string, out any) {
+	t.Helper()
+	resp, err := http.Get(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatalf("%s: %v", target, err)
+	}
+}
+
+// phoneDo sends a request the fake phone signs at the current time to the
+// API host through nginx.
+func phoneDo(t *testing.T, sign func(time.Time) (*http.Request, error)) (int, string) {
+	t.Helper()
+	req, err := sign(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&http.Client{Transport: env.tlsClient, Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, strings.TrimSpace(string(body))
+}
+
+// approve waits for the account's push and approves it.
+func approve(t *testing.T, phone *fakephone.Phone, act fakephone.Activation) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		status, body := phoneDo(t, func(now time.Time) (*http.Request, error) { return phone.PendingRequest(act, now) })
+		if status != 200 {
+			return fmt.Errorf("pending: %d %s", status, body)
+		}
+		var p fakephone.Pending
+		if err := json.Unmarshal([]byte(body), &p); err != nil {
+			return err
+		}
+		if len(p.ChallengeIDs) > 0 {
+			id := p.ChallengeIDs[0]
+			status, body = phoneDo(t, func(now time.Time) (*http.Request, error) {
+				return phone.AnswerRequest(act, id, "approve", "", now)
+			})
+			if status != 200 {
+				return fmt.Errorf("approve: %d %s", status, body)
+			}
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("no push for %s within 30 s", act.UserID)
+}
+
+// expectUnboundAppRefused: an OAuth2 application with no bindings shows the
+// signed-in visitor Authentik's access-denied page and issues no code.
+func expectUnboundAppRefused(t *testing.T, b *browser) {
+	t.Helper()
+	flow := func(slug string) string {
+		var f struct{ PK string }
+		if err := admin("GET", "/api/v3/flows/instances/"+slug+"/", nil, &f); err != nil {
+			t.Fatal(err)
+		}
+		return f.PK
+	}
+	clientID := "unbound-" + env.suffix
+	var prov struct{ PK int }
+	if err := admin("POST", "/api/v3/providers/oauth2/", map[string]any{
+		"name": clientID, "client_id": clientID, "client_type": "confidential", "grant_types": []string{"authorization_code"},
+		"authorization_flow": flow("default-provider-authorization-implicit-consent"),
+		"invalidation_flow":  flow("default-provider-invalidation-flow"),
+		"redirect_uris":      []map[string]string{{"matching_mode": "strict", "url": "https://example.org/cb"}},
+	}, &prov); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin("POST", "/api/v3/core/applications/", map[string]any{"name": clientID, "slug": clientID, "provider": prov.PK}, nil); err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{"client_id": {clientID}, "response_type": {"code"}, "redirect_uri": {"https://example.org/cb"}, "scope": {"openid"}, "state": {"x"}}
+	req, err := http.NewRequest("GET", idpURL("/application/o/authorize/?"+q.Encode()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := *b.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode == 200 && strings.Contains(string(body), "Request has been denied.") {
+		return
+	}
+	loc, _ := resp.Request.URL.Parse(resp.Header.Get("Location"))
+	if loc != nil && strings.HasPrefix(loc.Path, "/if/flow/") {
+		b.start(strings.TrimSuffix(strings.TrimPrefix(loc.Path, "/if/flow/"), "/"), loc.RawQuery)
+		if c := b.do("GET", nil); strings.Contains(c.To, "code=") {
+			t.Fatalf("application %s with no bindings issued a code to a signed-up user: %s", clientID, c.To)
+		} else {
+			t.Fatalf("application %s with no bindings ran its authorization flow: %s", clientID, c.raw)
+		}
+	}
+	t.Fatalf("authorize %s: %d %s, want Authentik's access-denied page", clientID, resp.StatusCode, resp.Header.Get("Location"))
+}
+
+// expectDeleted waits for Authentik's clean_temporary_users task, which runs
+// every 5 minutes, to delete the user after it expires.
+func expectDeleted(t *testing.T, username string, signedUp time.Time) {
+	t.Helper()
+	expires := signedUp.Add(time.Duration(env.accountDays * float64(24*time.Hour)))
+	deadline := expires.Add(7 * time.Minute)
+	for time.Now().Before(deadline) {
+		if _, ok := findUser(t, username); !ok {
+			t.Logf("%s deleted %s after it expired", username, time.Since(expires).Round(time.Second))
+			return
+		}
+		time.Sleep(10 * time.Second)
+	}
+	t.Fatalf("%s still exists 7 minutes after it should have expired", username)
+}
