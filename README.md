@@ -1,22 +1,24 @@
 # Frict
 
-Frict is a Duo-compatible push second factor for self-hosted
-[Authentik](https://goauthentik.io), plus an Android app. When someone signs
-in, their phone shows the request (username, IP address, site) and they
-approve or deny it with their fingerprint or screen lock. Firebase Cloud
-Messaging wakes the phone, carrying only random IDs.
+Frict is a self-hosted push second factor: a server that implements the
+enrollment-and-push subset of Duo's Auth API, plus apps for iOS and Android.
+When someone signs in, their phone shows the request (username, IP address,
+site) and they approve or deny it with their fingerprint, face or screen
+lock. Firebase Cloud Messaging wakes the phone, carrying only random IDs.
 
-frict-server speaks Duo's Auth API, so Authentik's built-in Duo stages point
-at it instead of at Duo; Authentik itself is unchanged. Phones enroll by
-scanning the QR code Authentik's Duo setup stage shows, and Linux password
+Any Auth API client that lets you set the API hostname can point at it
+instead of Duo. [Authentik](https://goauthentik.io)'s built-in Duo stage is
+the one we develop against, and it's drop-in: set the stage's API hostname
+and leave Authentik otherwise unchanged. Phones enroll with the Frict app
+(not Duo Mobile) by scanning the QR code the client shows, and Linux password
 logins (console, SSH and sudo) through Authentik's LDAP outpost and SSSD wait
 for the same push. The name comes from the Greek φρυκτός (*phryktós*), a
 signal fire or beacon.
 
 Frict is approve-only: Authentik's Duo stage can't show a number to match, so
-Frict caps and pauses pushes instead of preventing push fatigue. Android
-only. The Play build of the app gets pushes only from servers run by its
-publisher; on any other server, users open the app to approve. Free software
+Frict caps and pauses pushes instead of preventing push fatigue. The store
+builds of the apps (Google Play, TestFlight) get pushes only from servers run
+by their publisher; on any other server, users open the app to approve. Free software
 under the GNU GPL v3, with no support.
 [Design and limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md).
 
@@ -29,3 +31,5 @@ in with it, and the frict-server it uses. Accounts expire after 30 days.
 - `e2e/run.sh`: runs the stack with test keys, a local mail sink and frict-server's fake phone,
   and signs up, enrolls, signs in and waits for the account's deletion. CI runs it on every pull
   request.
+
+Duo is a trademark of Cisco Systems, Inc. Frict is not affiliated with or endorsed by Cisco or Duo.
