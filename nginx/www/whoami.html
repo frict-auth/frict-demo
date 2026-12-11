@@ -3,13 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Frict demo: who am I</title>
+<title>Frict demo: signed in</title>
 </head>
 <body>
-<h1>Signed in</h1>
-<p>Username: <strong id="username"><!--# echo var="ak_username" --></strong></p>
-<p>Email: <!--# echo var="ak_email" --></p>
-<p>You signed in with a password and Frict. Demo accounts are deleted automatically.</p>
+<h1>Signed in with Frict</h1>
+<p>Username: <strong id="username"><!--# echo var="ak_username" --></strong><br>
+Email: <!--# echo var="ak_email" --></p>
+<p>Your phone just approved this sign-in with a Frict push. That's the whole demo.</p>
+<p>This site is a public demo of Frict, a Duo-compatible push second factor for
+<a href="https://goauthentik.io">Authentik</a>, the identity provider you signed in to.</p>
+<p>Your account is deleted <!--# echo var="demo_account_days" --> days after you signed up,
+with everything Authentik keeps about it: it's a demo, not a service. The demo's Frict server
+deletes sign-in records after about a day, and your phone's enrollment when you remove this
+account in the Frict app.</p>
+<p>Frict is free software:
+<a href="https://github.com/frict-auth/frict-server">server</a> ·
+<a href="https://github.com/frict-auth/frict-android">Android app</a> ·
+<a href="https://github.com/frict-auth/frict-ios">iOS app</a> ·
+<a href="https://github.com/frict-auth/frict-demo#run-frict-yourself">run it yourself</a></p>
 <p><a href="/if/user/">Your account</a> · <a href="/flows/-/default/invalidation/">Sign out</a></p>
 </body>
 </html>

@@ -399,6 +399,9 @@ func expectWhoami(t *testing.T, b *browser, username string) {
 	if status != 200 || !strings.Contains(page, ">"+username+"<") {
 		t.Fatalf("/whoami: %d, want 200 naming %s:\n%s", status, username, page)
 	}
+	if days := os.Getenv("DEMO_ACCOUNT_DAYS") + " days after you signed up"; !strings.Contains(page, days) {
+		t.Fatalf("/whoami doesn't say %q:\n%s", days, page)
+	}
 }
 
 // TestVisitor: a visitor signs up and opens the emailed link in another

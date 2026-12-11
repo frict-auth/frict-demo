@@ -35,7 +35,7 @@ nginx)
         chmod 644 "$tmp/live/$host/privkey.pem"
     done
     image=$(docker compose --env-file "$tmp/demo.env" config --images | grep /nginx:)
-    docker run --rm -e IDP_HOST -e API_HOST -e 'NGINX_ENVSUBST_FILTER=^(IDP|API)_HOST$' \
+    docker run --rm -e IDP_HOST -e API_HOST -e DEMO_ACCOUNT_DAYS -e 'NGINX_ENVSUBST_FILTER=^(IDP_HOST|API_HOST|DEMO_ACCOUNT_DAYS)$' \
         -v "$PWD/nginx/templates:/etc/nginx/templates:ro" \
         -v "$PWD/nginx/empty.conf:/etc/nginx/conf.d/default.conf:ro" \
         -v "$tmp/live:/etc/letsencrypt/live:ro" \

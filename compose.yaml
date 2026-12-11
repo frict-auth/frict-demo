@@ -77,7 +77,8 @@ services:
     environment:
       IDP_HOST: ${IDP_HOST:?}
       API_HOST: ${API_HOST:?}
-      NGINX_ENVSUBST_FILTER: ^(IDP|API)_HOST$$
+      DEMO_ACCOUNT_DAYS: ${DEMO_ACCOUNT_DAYS:?}
+      NGINX_ENVSUBST_FILTER: ^(IDP_HOST|API_HOST|DEMO_ACCOUNT_DAYS)$$
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro
       - ./nginx/www:/usr/share/nginx/demo:ro
