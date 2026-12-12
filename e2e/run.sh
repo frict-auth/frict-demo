@@ -2,7 +2,7 @@
 # Usage: e2e/run.sh
 # Runs the demo stack as scripts/up.sh starts it on the server, with a test CA instead of Let's
 # Encrypt, Turnstile's test keys and frict-server built from FRICT_SERVER_COMMIT,
-# then drives it with e2e/demo_test.go. Needs Docker, Go, openssl, and ports 80, 443, 8081
+# then drives it with e2e/demo_test.go, and Chrome (BROWSER_IMAGE) through e2e/browser. Needs Docker, Go, openssl, and ports 80, 443, 8081
 # and 9000 free on this host. Leaves the logs in EVIDENCE_DIR (default e2e/work/logs) and tears
 # both stacks down.
 #   DEMO_ACCOUNT_DAYS  account lifetime under test (default 0.002, about 3 minutes)
@@ -11,6 +11,7 @@
 set -euo pipefail
 
 FRICT_SERVER_COMMIT=fe0f2190c57a65a6a0c19f55ea324d0d6590fa69
+BROWSER_IMAGE=docker.io/chromedp/headless-shell:159.0.8154.33@sha256:268ec017229a3b533a8df27688d2b570009a4949692248e40ad853a2cb11317d
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
@@ -71,6 +72,8 @@ collect() {
         demo logs --no-color --timestamps "$svc" > "$evidence/$svc.log" 2>&1 || echo "logs for $svc failed" >&2
     done
     frict logs --no-color --timestamps > "$evidence/frict-server.log" 2>&1 || echo "logs for frict-server failed" >&2
+    docker logs --timestamps frict-demo-e2e-browser > "$evidence/browser.log" 2>&1 || echo "logs for the browser failed" >&2
+    docker rm --force frict-demo-e2e-browser
     demo --profile tools down -v --remove-orphans
     frict down -v --remove-orphans
 }
@@ -93,8 +96,17 @@ for svc in server worker; do
         | tee "$evidence/duo-tls-check-$svc.log"
 done
 
+go build -C "$here/browser" -o "$work/browser" .
+# Trusts the IdP's test certificate alone.
+idp_spki=$(openssl x509 -in "$work/letsencrypt/live/$IDP_HOST/fullchain.pem" -pubkey -noout |
+    openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
+docker run --detach --rm --name frict-demo-e2e-browser --publish 127.0.0.1::9222 \
+    --add-host "$IDP_HOST:host-gateway" "$BROWSER_IMAGE" --ignore-certificate-errors-spki-list="$idp_spki"
+devtools=http://$(docker port frict-demo-e2e-browser 9222/tcp)
+
 mkdir "$work/frict-server/e2e-demo"
 cp "$here/demo_test.go" "$work/frict-server/e2e-demo/"
 cd "$work/frict-server"
 DEMO_IDP_HOST=$IDP_HOST DEMO_API_HOST=$API_HOST DEMO_CA_FILE=$work/ca.pem \
+    DEMO_BROWSER_CHECK=$work/browser DEMO_DEVTOOLS=$devtools DEMO_SCREENSHOT=$evidence/qr-screen.png \
     go test -tags demo -count=1 -v -timeout 30m ./e2e-demo/ 2>&1 | tee "$evidence/go-test.log"

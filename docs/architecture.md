@@ -84,3 +84,12 @@ attestation revocation list.
 | PostgreSQL | Authentik's database |
 | Turnstile | Keeps bots off the public sign-up form |
 | FCM, APNs | Wake the phone; without them, users open the app to approve |
+
+## Frict wording on the QR screen
+
+Authentik's Duo setup stage says "Duo" under the QR code. The blueprint sets the default brand's
+custom CSS to hide that text and the link's label and show Frict wording instead; the link and
+its href are unchanged. The CSS selects the stage's markup, which an Authentik release can
+change. CI's e2e opens the screen in Chrome (`e2e/browser`) and fails if any "Duo" text shows,
+the Frict wording doesn't, or the link lost its href or focus. Screen readers still announce the
+link as "Duo activation" before "Open in Frict", and the QR image as "Duo activation QR code".
