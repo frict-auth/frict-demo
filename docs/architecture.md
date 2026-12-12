@@ -71,8 +71,8 @@ is a separate Compose project in `/srv/frict`, installed by its own installer. n
 TLS for both names and passes the client's address on, so it must be reached directly, not through
 a CDN. Authentik reaches frict-server by its public name, like any Duo client. The *embedded
 outpost* is the part of Authentik server that answers nginx's "is this visitor signed in?" check
-for `/whoami`. Not drawn: Authentik checks sign-up passwords against Have I Been Pwned, and
-frict-server checks Android enrollments against Google's key attestation revocation list.
+for `/whoami`. Not drawn: frict-server checks Android enrollments against Google's key
+attestation revocation list.
 
 ## Why each piece
 
