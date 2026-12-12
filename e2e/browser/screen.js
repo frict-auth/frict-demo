@@ -16,7 +16,8 @@
   const pseudo = (el, which, out) => {
     const style = getComputedStyle(el, which);
     const strings = shown(style) && style.content.match(/"[^"]*"/g);
-    if (strings) out.push(strings.map((s) => s.slice(1, -1)).join(""));
+    const text = strings && strings.map((s) => s.slice(1, -1)).join("");
+    if (text) out.push(text);
   };
   // Text as rendered: a shadow host by its shadow tree, a slot by what is
   // assigned to it, generated content included, text that has no size or is
