@@ -364,13 +364,10 @@ func checkQRScreen(t *testing.T, b *browser, c challenge, slug string) {
 	}
 }
 
-// signInInChrome continues the sign-in at validation challenge c in Chrome,
-// with b's session: e2e/browser checks the push screen, the phone approves
-// the push Chrome sent, and Chrome reaches /whoami naming username. It
-// returns the device pushed to.
-func signInInChrome(t *testing.T, b *browser, c challenge, phone *fakephone.Phone, act fakephone.Activation, username string) string {
+// signInInChrome continues b's sign-in, at the push, in Chrome: e2e/browser checks the push screen, the phone approves
+// the push Chrome sent, and Chrome reaches /whoami naming username.
+func signInInChrome(t *testing.T, b *browser, phone *fakephone.Phone, act fakephone.Activation, username string) {
 	t.Helper()
-	uid := duoDevice(t, c)
 	cmd := browserCheck(t, b, "/if/flow/default-authentication-flow/?next=%2Fwhoami", "push", "-username", username)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -396,7 +393,6 @@ func signInInChrome(t *testing.T, b *browser, c challenge, phone *fakephone.Phon
 	if err != nil {
 		t.Fatalf("sign-in push in Chrome: %v", err)
 	}
-	return uid
 }
 
 // browserCheck is e2e/browser checking screen on the IdP's page path, with
@@ -481,9 +477,9 @@ func expectWhoami(t *testing.T, b *browser, username string) {
 // TestVisitor: a visitor signs up with a short, leaked password, is told where to get Frict,
 // sees the QR screen in Frict's words in Chrome, enrolls the fake phone and is signed in once it
 // approves a push. They sign in again in Chrome, which shows the pending push in Frict's words,
-// enroll a second phone from user settings, which ends with a push too, open the demo
-// application, are refused an application with no bindings, and are deleted once the account
-// expires.
+// and again with a push, enroll a second phone from user settings, which ends with a push too,
+// open the demo application, are refused an application with no bindings, and are deleted once
+// the account expires.
 func TestVisitor(t *testing.T) {
 	username := "visitor-" + env.suffix
 	pw := "1234"
@@ -499,10 +495,17 @@ func TestVisitor(t *testing.T) {
 	b.expect(c, "xak-flow-redirect")
 	expectWhoami(t, b, username)
 
-	// Sign-in with password, and push in Chrome.
+	// Sign-in with password, and the push in Chrome. Signing in gives Chrome
+	// a new session cookie, which b doesn't see.
+	b = newBrowser(t, "default-authentication-flow", "next=/")
+	b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
+	signInInChrome(t, b, phone, act, username)
+
+	// Sign-in with password and push.
 	b = newBrowser(t, "default-authentication-flow", "next=/")
 	c = b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
-	first := signInInChrome(t, b, c, phone, act, username)
+	first, c := push(t, b, c, phone, act, "approve", "")
+	b.expect(c, "xak-flow-redirect")
 	expectWhoami(t, b, username)
 
 	// User settings: enrolling a second phone ends with a push, to the first
