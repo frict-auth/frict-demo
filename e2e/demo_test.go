@@ -23,6 +23,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,6 +38,9 @@ const turnstileTestToken = "XXXX.DUMMY.TOKEN.XXXX"
 var env struct {
 	idpHost, apiHost string
 	adminToken       string
+	browserCheck     string
+	devtools         string
+	screenshot       string
 	accountDays      float64
 	tlsClient        *http.Transport
 	suffix           string
@@ -53,7 +57,8 @@ func TestMain(m *testing.M) {
 func setup() error {
 	for name, dst := range map[string]*string{
 		"DEMO_IDP_HOST": &env.idpHost, "DEMO_API_HOST": &env.apiHost,
-		"DEMO_ADMIN_TOKEN": &env.adminToken,
+		"DEMO_ADMIN_TOKEN": &env.adminToken, "DEMO_BROWSER_CHECK": &env.browserCheck,
+		"DEMO_DEVTOOLS": &env.devtools, "DEMO_SCREENSHOT": &env.screenshot,
 	} {
 		if *dst = os.Getenv(name); *dst == "" {
 			return fmt.Errorf("%s must be set (use e2e/run.sh)", name)
@@ -344,6 +349,29 @@ func getFrict(b *browser, c challenge) challenge {
 	return b.expect(b.do("POST", map[string]any{"component": "ak-stage-prompt"}), "ak-stage-authenticator-duo")
 }
 
+// checkQRScreen opens the Duo setup challenge c of the flow slug in Chrome,
+// with b's session, and runs e2e/browser's checks of what a visitor sees.
+func checkQRScreen(t *testing.T, b *browser, c challenge, slug string) {
+	t.Helper()
+	b.expect(c, "ak-stage-authenticator-duo")
+	var cookies []map[string]string
+	for _, k := range b.client.Jar.Cookies(&url.URL{Scheme: "https", Host: env.idpHost, Path: "/"}) {
+		cookies = append(cookies, map[string]string{"name": k.Name, "value": k.Value})
+	}
+	raw, err := json.Marshal(cookies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(env.browserCheck, "-devtools", env.devtools, "-page", idpURL("/if/flow/"+slug+"/"),
+		"-href", c.ActivationCode, "-screenshot", env.screenshot)
+	cmd.Stdin = bytes.NewReader(raw)
+	out, err := cmd.CombinedOutput()
+	t.Logf("e2e/browser:\n%s", out)
+	if err != nil {
+		t.Fatalf("QR screen in Chrome: %v", err)
+	}
+}
+
 // enroll enrolls a new fake phone from a Duo setup challenge, against
 // frict-server, and expects the push that confirms it next.
 func enroll(t *testing.T, b *browser, c challenge) (*fakephone.Phone, fakephone.Activation, challenge) {
@@ -400,11 +428,11 @@ func expectWhoami(t *testing.T, b *browser, username string) {
 	}
 }
 
-// TestVisitor: a visitor signs up with a short, leaked password, is told where to get Frict, enrolls the
-// fake phone and is signed in once it approves a push. They sign in again with a push, enroll a
-// second phone from user settings, which ends with a push too, open the demo
-// application, are refused an application with no bindings, and are deleted
-// once the account expires.
+// TestVisitor: a visitor signs up with a short, leaked password, is told where to get Frict,
+// sees the QR screen in Frict's words in Chrome, enrolls the fake phone and is signed in once it
+// approves a push. They sign in again with a push, enroll a second phone from user settings,
+// which ends with a push too, open the demo application, are refused an application with no
+// bindings, and are deleted once the account expires.
 func TestVisitor(t *testing.T) {
 	username := "visitor-" + env.suffix
 	pw := "1234"
@@ -413,7 +441,9 @@ func TestVisitor(t *testing.T) {
 	u, b, c := signUp(t, username, pw)
 	checkExpiry(t, u, signedUp)
 
-	phone, act, c := enroll(t, b, getFrict(b, c))
+	c = getFrict(b, c)
+	checkQRScreen(t, b, c, "demo-enrollment")
+	phone, act, c := enroll(t, b, c)
 	_, c = push(t, b, c, phone, act, "approve", "")
 	b.expect(c, "xak-flow-redirect")
 	expectWhoami(t, b, username)
