@@ -241,6 +241,38 @@ entries:
       fields:
         - !KeyOf field-get-frict
 
+  # Frict wording on the QR screen. Brand CSS reaches every shadow root on every
+  # page; :host(ak-stage-authenticator-duo) limits it to the Duo setup stage.
+  # The Duo text stays in the page: the link's label is shrunk, not hidden,
+  # so the link stays focusable. e2e/browser checks this renders.
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/default-brand.yaml
+      required: true
+  - model: authentik_brands.brand
+    identifiers:
+      default: true
+    attrs:
+      branding_custom_css: |
+        :host(ak-stage-authenticator-duo) form > p {
+          font-size: 0;
+          visibility: hidden;
+        }
+        :host(ak-stage-authenticator-duo) form > p::before {
+          content: "On this phone? Tap below to open Frict:";
+          font-size: var(--pf-global--FontSize--md, 1rem);
+          visibility: visible;
+        }
+        :host(ak-stage-authenticator-duo) form > a {
+          display: inline-block;
+          font-size: 0;
+        }
+        :host(ak-stage-authenticator-duo) form > a::after {
+          content: "Open in Frict";
+          font-size: var(--pf-global--FontSize--md, 1rem);
+        }
+
   - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
     id: frict-confirm
     identifiers:
