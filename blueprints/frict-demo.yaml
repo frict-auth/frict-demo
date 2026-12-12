@@ -84,20 +84,6 @@ entries:
             return False
         return True
 
-  - model: authentik_policies_password.passwordpolicy
-    id: password-policy
-    identifiers:
-      name: demo-password
-    attrs:
-      password_field: password
-      check_static_rules: true
-      length_min: 12
-      check_zxcvbn: true
-      zxcvbn_score_threshold: 2
-      check_have_i_been_pwned: true
-      hibp_allowed_count: 0
-      error_message: Use at least 12 characters, not a common or leaked password.
-
   # Marks the new user for clean_temporary_users, which deletes it once
   # goauthentik.io/user/expires has passed.
   - model: authentik_policies_expression.expressionpolicy
@@ -160,7 +146,6 @@ entries:
         - !KeyOf field-password-repeat
       validation_policies:
         - !KeyOf username-policy
-        - !KeyOf password-policy
         - !KeyOf expiry-policy
 
   - model: authentik_stages_user_write.userwritestage
@@ -169,11 +154,18 @@ entries:
       name: demo-enrollment-write
     attrs:
       user_creation_mode: always_create
+      create_users_as_inactive: false
       create_users_group: !KeyOf demo-users
       user_type: internal
       user_path_template: users/demo
 
-  # Absent: deleted from a deployment that has them.
+  # Absent: deleted from a deployment that has them. Re-applying leaves any
+  # attribute it doesn't name as it was, so an attribute that is no longer
+  # wanted is set to its default, not dropped (create_users_as_inactive above).
+  - model: authentik_policies_password.passwordpolicy
+    state: absent
+    identifiers:
+      name: demo-password
   - model: authentik_stages_prompt.prompt
     state: absent
     identifiers:

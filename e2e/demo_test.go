@@ -317,7 +317,6 @@ func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 	for _, bad := range []struct{ name, pass, why string }{
 		{"Admin", pw, "username policy"},
 		{"akadmin", pw, "reserved username"},
-		{username, "password1234", "password policy"},
 	} {
 		if c := signup(bad.name, bad.pass); c.Component != "ak-stage-prompt" || len(c.ResponseErrors) == 0 {
 			t.Fatalf("%s: sign-up as %q went on: %s", bad.why, bad.name, c.raw)
@@ -401,14 +400,14 @@ func expectWhoami(t *testing.T, b *browser, username string) {
 	}
 }
 
-// TestVisitor: a visitor signs up, is told where to get Frict, enrolls the
+// TestVisitor: a visitor signs up with a short, leaked password, is told where to get Frict, enrolls the
 // fake phone and is signed in once it approves a push. They sign in again with a push, enroll a
 // second phone from user settings, which ends with a push too, open the demo
 // application, are refused an application with no bindings, and are deleted
 // once the account expires.
 func TestVisitor(t *testing.T) {
 	username := "visitor-" + env.suffix
-	pw := password()
+	pw := "1234"
 
 	signedUp := time.Now()
 	u, b, c := signUp(t, username, pw)

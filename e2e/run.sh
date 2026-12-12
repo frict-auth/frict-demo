@@ -6,6 +6,8 @@
 # and 9000 free on this host. Leaves the logs in EVIDENCE_DIR (default e2e/work/logs) and tears
 # both stacks down.
 #   DEMO_ACCOUNT_DAYS  account lifetime under test (default 0.002, about 3 minutes)
+#   UPGRADE_FROM       a frict-demo commit whose blueprint is applied first, as on a server
+#                      updated from it (default: none, a fresh install)
 set -euo pipefail
 
 FRICT_SERVER_COMMIT=fe0f2190c57a65a6a0c19f55ea324d0d6590fa69
@@ -75,6 +77,15 @@ collect() {
 trap collect EXIT
 
 frict up --detach --build --wait
+if [ -n "${UPGRADE_FROM:-}" ]; then
+    git init -q "$work/previous"
+    git -C "$work/previous" fetch -q --depth 1 https://github.com/frict-auth/frict-demo "$UPGRADE_FROM"
+    cp "$repo/blueprints/frict-demo.yaml" "$work/frict-demo.yaml"
+    trap 'cp "$work/frict-demo.yaml" "$repo/blueprints/frict-demo.yaml"; collect' EXIT
+    git -C "$work/previous" show FETCH_HEAD:blueprints/frict-demo.yaml > "$repo/blueprints/frict-demo.yaml"
+    "$repo/scripts/up.sh" 2>&1 | tee "$evidence/up-previous.log"
+    cp "$work/frict-demo.yaml" "$repo/blueprints/frict-demo.yaml"
+fi
 "$repo/scripts/up.sh" 2>&1 | tee "$evidence/up.log"
 
 for svc in server worker; do
