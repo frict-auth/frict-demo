@@ -391,6 +391,12 @@ No push: open the app to approve (it polls while open), then check step 7.
 
 To update, run step 2, then step 10. frict-server moves with step 8.
 
+An Authentik update arrives as a change to the image in `compose.yaml`; merge it only once CI's
+e2e passes. If it fails on the QR screen (`e2e/browser` lists the text it saw), the stage's
+markup changed: fix the selectors in the blueprint's `branding_custom_css` against the new
+release's `web/src/flow/stages/authenticator_duo/AuthenticatorDuoStage.ts`
+([why](architecture.md#frict-wording-on-the-qr-screen)).
+
 There are no backups: accounts are disposable and the configuration is this repository plus
 demo.env. Losing the server means repeating this guide; visitors sign up and enroll again.
 frict-server keeps its own copies across deploys

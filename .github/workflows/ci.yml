@@ -25,8 +25,8 @@ jobs:
           fetch-depth: 0
       - run: ci/check.sh ${{ matrix.check }}
 
-  # Sign-up with Turnstile's test keys, enrollment and a push login with frict-server's fake
-  # phone, the demo application, an unbound application, account deletion.
+  # Sign-up with Turnstile's test keys, the QR screen in Chrome, enrollment and a push login
+  # with frict-server's fake phone, the demo application, an unbound application, account deletion.
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
