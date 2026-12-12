@@ -108,5 +108,5 @@ mkdir "$work/frict-server/e2e-demo"
 cp "$here/demo_test.go" "$work/frict-server/e2e-demo/"
 cd "$work/frict-server"
 DEMO_IDP_HOST=$IDP_HOST DEMO_API_HOST=$API_HOST DEMO_CA_FILE=$work/ca.pem \
-    DEMO_BROWSER_CHECK=$work/browser DEMO_DEVTOOLS=$devtools DEMO_SCREENSHOT=$evidence/qr-screen.png \
+    DEMO_BROWSER_CHECK=$work/browser DEMO_DEVTOOLS=$devtools DEMO_SCREENSHOTS=$evidence \
     go test -tags demo -count=1 -v -timeout 30m ./e2e-demo/ 2>&1 | tee "$evidence/go-test.log"

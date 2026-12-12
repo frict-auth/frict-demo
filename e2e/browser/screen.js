@@ -1,6 +1,6 @@
-(href) => {
+(tag, ready, href) => {
   const find = (root) => {
-    const found = root.querySelector("ak-stage-authenticator-duo");
+    const found = root.querySelector(tag);
     if (found) return found;
     for (const el of root.querySelectorAll("*")) {
       const inner = el.shadowRoot && find(el.shadowRoot);
@@ -10,7 +10,7 @@
   };
   const stage = find(document);
   const root = stage && stage.shadowRoot;
-  if (!root || !root.querySelector("form")) return null;
+  if (!root || !root.querySelector(ready)) return null;
 
   const shown = (style) => style.display !== "none" && style.visibility === "visible" && parseFloat(style.fontSize) > 0;
   const pseudo = (el, which, out) => {
@@ -47,8 +47,8 @@
   };
 
   const texts = [];
-  walk(root, texts);
-  const a = [...root.querySelectorAll("a")].find((el) => el.getAttribute("href") === href);
+  walk(document.body, texts);
+  const a = href && [...root.querySelectorAll("a")].find((el) => el.getAttribute("href") === href);
   let link = null;
   if (a) {
     const box = a.getBoundingClientRect();
