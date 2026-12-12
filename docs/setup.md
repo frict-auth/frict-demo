@@ -74,9 +74,11 @@ default in organizations created on or after 3 May 2024) blocks the key; an orga
 admin must lift it for this project.
 
 **App identities.** frict-server enrolls only phones running a known build of the app:
-- Android: the SHA-256 digests of the Play build's signing certificate. Read them from a phone
-  with the Play app installed, with the block in
-  [design.md, Limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md#limits).
+- Android: every **SHA-256** digest of the Play build's app-signing certificates, comma-separated;
+  colons and case don't matter. Not the SHA-1 digests: frict-server refuses to start with one.
+  Play may list several; leave one out and phones signed with it are refused. Read them in Play
+  Console → App integrity → App signing, or from a phone with the Play app installed, with the
+  block in [design.md, Limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md#limits).
 - iOS: the TestFlight build's App ID, `TEAMID.bundleid`, from the Identifiers list of the Apple
   Developer account that publishes it.
 
@@ -294,7 +296,12 @@ docker compose logs --tail 20 frict-server
 ```
 
 Expect `OK: … is running and healthy.`, then frict-server's start-up lines: `msg=attestation`
-counts the signing digests and `msg="app attest"` lists the App IDs. A failed deploy goes back to
+shows `signing_certs=<n>`, the number of digests in `FRICT_APP_SIGNING_CERTS`, and
+`msg="app attest"` lists the App IDs. Recheck with
+`docker compose logs frict-server | grep msg=attestation` in `/srv/frict`. An Android enrollment
+refused for its signing certificate logs a `msg=security event=attestation_rejected` line with
+`reason=signing_cert` (`grep reason=signing_cert`): that phone's app is signed with a digest the
+list lacks. A failed deploy goes back to
 the previous image by itself; its causes are in
 [operations.md](https://github.com/frict-auth/frict-server/blob/main/docs/operations.md#deploy-a-new-version).
 To move to a newer frict-server, change `FRICT_SERVER_COMMIT` and run it again.
