@@ -10,6 +10,7 @@
 package demo
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -24,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,7 +42,7 @@ var env struct {
 	adminToken       string
 	browserCheck     string
 	devtools         string
-	screenshot       string
+	screenshots      string
 	accountDays      float64
 	tlsClient        *http.Transport
 	suffix           string
@@ -58,7 +60,7 @@ func setup() error {
 	for name, dst := range map[string]*string{
 		"DEMO_IDP_HOST": &env.idpHost, "DEMO_API_HOST": &env.apiHost,
 		"DEMO_ADMIN_TOKEN": &env.adminToken, "DEMO_BROWSER_CHECK": &env.browserCheck,
-		"DEMO_DEVTOOLS": &env.devtools, "DEMO_SCREENSHOT": &env.screenshot,
+		"DEMO_DEVTOOLS": &env.devtools, "DEMO_SCREENSHOTS": &env.screenshots,
 	} {
 		if *dst = os.Getenv(name); *dst == "" {
 			return fmt.Errorf("%s must be set (use e2e/run.sh)", name)
@@ -354,6 +356,49 @@ func getFrict(b *browser, c challenge) challenge {
 func checkQRScreen(t *testing.T, b *browser, c challenge, slug string) {
 	t.Helper()
 	b.expect(c, "ak-stage-authenticator-duo")
+	cmd := browserCheck(t, b, "/if/flow/"+slug+"/", "qr", "-href", c.ActivationCode)
+	out, err := cmd.CombinedOutput()
+	t.Logf("e2e/browser:\n%s", out)
+	if err != nil {
+		t.Fatalf("QR screen in Chrome: %v", err)
+	}
+}
+
+// signInInChrome continues b's sign-in, at the push, in Chrome: e2e/browser checks the push screen, the phone approves
+// the push Chrome sent, and Chrome reaches /whoami naming username.
+func signInInChrome(t *testing.T, b *browser, phone *fakephone.Phone, act fakephone.Activation, username string) {
+	t.Helper()
+	cmd := browserCheck(t, b, "/if/flow/default-authentication-flow/?next=%2Fwhoami", "push", "-username", username)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	lines := bufio.NewScanner(stdout)
+	for lines.Scan() {
+		fmt.Fprintln(&out, lines.Text())
+		if lines.Text() == "screen ok" {
+			if err := answer(t, phone, act, "approve", ""); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	err = cmd.Wait()
+	t.Logf("e2e/browser:\n%s%s", out.String(), stderr.String())
+	if err != nil {
+		t.Fatalf("sign-in push in Chrome: %v", err)
+	}
+}
+
+// browserCheck is e2e/browser checking screen on the IdP's page path, with
+// b's session cookies on its stdin.
+func browserCheck(t *testing.T, b *browser, path, screen string, args ...string) *exec.Cmd {
+	t.Helper()
 	var cookies []map[string]string
 	for _, k := range b.client.Jar.Cookies(&url.URL{Scheme: "https", Host: env.idpHost, Path: "/"}) {
 		cookies = append(cookies, map[string]string{"name": k.Name, "value": k.Value})
@@ -362,14 +407,11 @@ func checkQRScreen(t *testing.T, b *browser, c challenge, slug string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(env.browserCheck, "-devtools", env.devtools, "-page", idpURL("/if/flow/"+slug+"/"),
-		"-href", c.ActivationCode, "-screenshot", env.screenshot)
+	args = append([]string{"-devtools", env.devtools, "-page", idpURL(path), "-screen", screen,
+		"-screenshot", filepath.Join(env.screenshots, screen+"-screen.png")}, args...)
+	cmd := exec.Command(env.browserCheck, args...)
 	cmd.Stdin = bytes.NewReader(raw)
-	out, err := cmd.CombinedOutput()
-	t.Logf("e2e/browser:\n%s", out)
-	if err != nil {
-		t.Fatalf("QR screen in Chrome: %v", err)
-	}
+	return cmd
 }
 
 // enroll enrolls a new fake phone from a Duo setup challenge, against
@@ -399,22 +441,26 @@ func enroll(t *testing.T, b *browser, c challenge) (*fakephone.Phone, fakephone.
 // decision and reason, and returns the device and the flow's next challenge.
 func push(t *testing.T, b *browser, c challenge, phone *fakephone.Phone, act fakephone.Activation, decision, reason string) (string, challenge) {
 	t.Helper()
-	var uid json.RawMessage
-	for _, dc := range c.DeviceChallenges {
-		if dc.DeviceClass == "duo" {
-			uid = dc.DeviceUID
-		}
-	}
-	if uid == nil {
-		t.Fatalf("no duo device challenge: %s", c.raw)
-	}
+	uid := duoDevice(t, c)
 	answered := make(chan error, 1)
 	go func() { answered <- answer(t, phone, act, decision, reason) }()
-	next := b.do("POST", map[string]any{"component": "ak-stage-authenticator-validate", "duo": uid})
+	next := b.do("POST", map[string]any{"component": "ak-stage-authenticator-validate", "duo": json.RawMessage(uid)})
 	if err := <-answered; err != nil {
 		t.Fatal(err)
 	}
-	return string(uid), next
+	return uid, next
+}
+
+// duoDevice is the device of validation challenge c's Duo device challenge.
+func duoDevice(t *testing.T, c challenge) string {
+	t.Helper()
+	for _, dc := range c.DeviceChallenges {
+		if dc.DeviceClass == "duo" {
+			return string(dc.DeviceUID)
+		}
+	}
+	t.Fatalf("no duo device challenge: %s", c.raw)
+	return ""
 }
 
 func expectWhoami(t *testing.T, b *browser, username string) {
@@ -430,9 +476,10 @@ func expectWhoami(t *testing.T, b *browser, username string) {
 
 // TestVisitor: a visitor signs up with a short, leaked password, is told where to get Frict,
 // sees the QR screen in Frict's words in Chrome, enrolls the fake phone and is signed in once it
-// approves a push. They sign in again with a push, enroll a second phone from user settings,
-// which ends with a push too, open the demo application, are refused an application with no
-// bindings, and are deleted once the account expires.
+// approves a push. They sign in again in Chrome, which shows the pending push in Frict's words,
+// and again with a push, enroll a second phone from user settings, which ends with a push too,
+// open the demo application, are refused an application with no bindings, and are deleted once
+// the account expires.
 func TestVisitor(t *testing.T) {
 	username := "visitor-" + env.suffix
 	pw := "1234"
@@ -447,6 +494,12 @@ func TestVisitor(t *testing.T) {
 	_, c = push(t, b, c, phone, act, "approve", "")
 	b.expect(c, "xak-flow-redirect")
 	expectWhoami(t, b, username)
+
+	// Sign-in with password, and the push in Chrome. Signing in gives Chrome
+	// a new session cookie, which b doesn't see.
+	b = newBrowser(t, "default-authentication-flow", "next=/")
+	b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
+	signInInChrome(t, b, phone, act, username)
 
 	// Sign-in with password and push.
 	b = newBrowser(t, "default-authentication-flow", "next=/")

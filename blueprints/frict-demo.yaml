@@ -241,8 +241,10 @@ entries:
       fields:
         - !KeyOf field-get-frict
 
-  # Frict wording on the QR screen. Brand CSS reaches every shadow root on every
-  # page; :host(ak-stage-authenticator-duo) limits it to the Duo setup stage.
+  # Frict wording on the QR screen and the sign-in push screen. Brand CSS
+  # reaches every shadow root on every page; :host(ak-stage-authenticator-duo)
+  # limits a rule to the Duo setup stage, :host(ak-stage-authenticator-validate-duo)
+  # to the push screen while the push is pending (ak-empty-state[loading]).
   # The Duo text stays in the page: the link's label is shrunk, not hidden,
   # so the link stays focusable. e2e/browser checks this renders.
   - model: authentik_blueprints.metaapplyblueprint
@@ -271,6 +273,15 @@ entries:
         :host(ak-stage-authenticator-duo) form > a::after {
           content: "Open in Frict";
           font-size: var(--pf-global--FontSize--md, 1rem);
+        }
+        :host(ak-stage-authenticator-validate-duo) ak-empty-state[loading] > span {
+          font-size: 0;
+          visibility: hidden;
+        }
+        :host(ak-stage-authenticator-validate-duo) ak-empty-state[loading] > span::before {
+          content: "Sending a Frict push...";
+          font-size: var(--pf-c-title--m-lg--FontSize, 1.25rem);
+          visibility: visible;
         }
 
   - model: authentik_stages_authenticator_validate.authenticatorvalidatestage

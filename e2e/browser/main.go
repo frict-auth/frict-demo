@@ -1,11 +1,16 @@
-// Command browser checks what a visitor sees on the Frict QR screen, Authentik's
-// Duo setup stage with the brand CSS from blueprints/frict-demo.yaml: the Frict
-// wording, no "Duo", and the activation link with its href, focusable.
+// Command browser checks what a visitor sees on a Frict screen, an Authentik
+// Duo stage with the brand CSS from blueprints/frict-demo.yaml: the Frict
+// wording and no "Duo" anywhere on the page.
 //
-// Usage: browser -devtools URL -page URL -href ACTIVATION_CODE [-screenshot FILE] < cookies.json
+//	-screen qr: the Duo setup stage; also the activation link (-href), with
+//	its href, focusable.
+//	-screen push: the sign-in push, while it is pending; then, after printing
+//	"screen ok", waits for the flow to reach /whoami naming -username.
+//
+// Usage: browser -devtools URL -page URL -screen qr|push [-href CODE] [-username NAME] [-screenshot FILE] < cookies.json
 //
 // cookies.json is [{"name": ..., "value": ...}] for the page's host: a session
-// whose flow is at the Duo setup stage. demo_test.go runs it.
+// whose flow is at that stage. demo_test.go runs it.
 package main
 
 import (
@@ -29,16 +34,26 @@ import (
 	"github.com/chromedp/chromedp/remote"
 )
 
-var want = []string{"On this phone? Tap below to open Frict:", "Open in Frict"}
+// A screen is a stage's custom element, ready once its shadow root holds
+// ready, and the text it must show.
+type screen struct {
+	tag, ready string
+	want       []string
+}
+
+var screens = map[string]screen{
+	"qr":   {"ak-stage-authenticator-duo", "form", []string{"On this phone? Tap below to open Frict:", "Open in Frict"}},
+	"push": {"ak-stage-authenticator-validate-duo", "ak-empty-state[loading]", []string{"Sending a Frict push..."}},
+}
 
 const wantLink = "Open in Frict"
 
 //go:embed screen.js
 var screenJS string
 
-// screen is what screen.js reports: the text a visitor sees, in page order,
-// and the activation link.
-type screen struct {
+// seen is what screen.js reports: the text a visitor sees on the page, in
+// order, and the link with the given href.
+type seen struct {
 	Texts []string `json:"texts"`
 	Link  *struct {
 		Text      string `json:"text"`
@@ -47,13 +62,23 @@ type screen struct {
 	} `json:"link"`
 }
 
+type options struct {
+	devtools, page, href, username, shot string
+	screen                               screen
+}
+
 func main() {
-	devtools := flag.String("devtools", "", "Chrome DevTools HTTP endpoint")
-	page := flag.String("page", "", "flow page to open")
-	href := flag.String("href", "", "activation link's expected href")
-	shot := flag.String("screenshot", "", "write a PNG of the page here")
+	var o options
+	flag.StringVar(&o.devtools, "devtools", "", "Chrome DevTools HTTP endpoint")
+	flag.StringVar(&o.page, "page", "", "flow page to open")
+	name := flag.String("screen", "", "qr or push")
+	flag.StringVar(&o.href, "href", "", "qr: activation link's expected href")
+	flag.StringVar(&o.username, "username", "", "push: user /whoami names once the push is approved")
+	flag.StringVar(&o.shot, "screenshot", "", "write a PNG of the page here")
 	flag.Parse()
-	if *devtools == "" || *page == "" || *href == "" {
+	s, ok := screens[*name]
+	o.screen = s
+	if o.devtools == "" || o.page == "" || !ok || (*name == "qr") != (o.href != "") || (*name == "push") != (o.username != "") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -62,25 +87,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "cookies on stdin:", err)
 		os.Exit(2)
 	}
-	if err := run(*devtools, *page, *href, *shot, cookies); err != nil {
+	if err := run(o, cookies); err != nil {
 		fmt.Fprintln(os.Stderr, "FAIL:", err)
 		os.Exit(1)
 	}
-	fmt.Println("ok: Frict wording, no Duo, activation link focusable with its href")
 }
 
-func run(devtools, page, href, shot string, cookies []struct{ Name, Value string }) error {
-	ctx, cancelAlloc := remote.NewAllocator(context.Background(), devtools)
+func run(o options, cookies []struct{ Name, Value string }) error {
+	ctx, cancelAlloc := remote.NewAllocator(context.Background(), o.devtools)
 	defer cancelAlloc()
 	ctx, cancelTab := chromedp.NewContext(ctx)
 	defer cancelTab()
 	if err := chromedp.Do(ctx); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 
-	u, err := url.Parse(page)
+	u, err := url.Parse(o.page)
 	if err != nil {
 		return err
 	}
@@ -93,63 +117,97 @@ func run(devtools, page, href, shot string, cookies []struct{ Name, Value string
 		}
 		return nil
 	})
-	if err := chromedp.Do(ctx, setCookies, chromedp.EmulateViewport(500, 900), chromedp.Navigate(page)); err != nil {
+	if err := chromedp.Do(ctx, setCookies, chromedp.EmulateViewport(500, 900), chromedp.Navigate(o.page)); err != nil {
 		return err
 	}
 
 	// The flow executor renders the stage after its API call; screen.js
-	// returns null until the stage's form is there.
-	var s *screen
+	// returns null until the stage is ready.
+	var s *seen
+	script := fmt.Sprintf("(%s)(%q, %q, %q)", screenJS, o.screen.tag, o.screen.ready, o.href)
 	for deadline := time.Now().Add(time.Minute); s == nil; {
 		if time.Now().After(deadline) {
-			return errors.New("no ak-stage-authenticator-duo with a form on the page within a minute")
+			return fmt.Errorf("no %s with %s on the page within a minute", o.screen.tag, o.screen.ready)
 		}
 		time.Sleep(time.Second)
-		if s, err = chromedp.Run(ctx, chromedp.Evaluate[*screen](fmt.Sprintf("(%s)(%q)", screenJS, href))); err != nil {
+		if s, err = chromedp.Run(ctx, chromedp.Evaluate[*seen](script)); err != nil {
 			return err
 		}
 	}
-	if shot != "" {
+	if o.shot != "" {
 		png, err := chromedp.Run(ctx, chromedp.FullScreenshot(100))
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(shot, png, 0o644); err != nil {
+		if err := os.WriteFile(o.shot, png, 0o644); err != nil {
 			return err
 		}
 	}
 	fmt.Printf("visible text: %q\n", s.Texts)
-	printLinkNames(ctx)
+	printAccessibleNames(ctx)
 
-	var problems []string
-	duo := regexp.MustCompile(`(?i)duo`)
-	for _, t := range s.Texts {
-		if duo.MatchString(t) {
-			problems = append(problems, fmt.Sprintf("visible: %q", t))
-		}
+	if err := problems(o, s); err != nil {
+		return err
 	}
-	for _, w := range want {
-		if !slices.ContainsFunc(s.Texts, func(t string) bool { return strings.Contains(t, w) }) {
-			problems = append(problems, fmt.Sprintf("not visible: %q", w))
-		}
-	}
-	switch {
-	case s.Link == nil:
-		problems = append(problems, "no link with href "+href)
-	case !s.Link.Rendered || !s.Link.Focusable:
-		problems = append(problems, fmt.Sprintf("activation link rendered %v, focusable %v", s.Link.Rendered, s.Link.Focusable))
-	case s.Link.Text != wantLink:
-		problems = append(problems, fmt.Sprintf("activation link reads %q, want %q", s.Link.Text, wantLink))
-	}
-	if problems != nil {
-		return errors.New(strings.Join(problems, "; "))
+	fmt.Println("screen ok")
+	if o.username != "" {
+		return waitSignedIn(ctx, o.username)
 	}
 	return nil
 }
 
-// printLinkNames prints the accessible names of the page's links and images:
-// what a screen reader announces, which brand CSS does not fully control.
-func printLinkNames(ctx context.Context) {
+func problems(o options, s *seen) error {
+	var p []string
+	duo := regexp.MustCompile(`(?i)duo`)
+	for _, t := range s.Texts {
+		if duo.MatchString(t) {
+			p = append(p, fmt.Sprintf("visible: %q", t))
+		}
+	}
+	for _, w := range o.screen.want {
+		if !slices.ContainsFunc(s.Texts, func(t string) bool { return strings.Contains(t, w) }) {
+			p = append(p, fmt.Sprintf("not visible: %q", w))
+		}
+	}
+	if o.href != "" {
+		switch {
+		case s.Link == nil:
+			p = append(p, "no link with href "+o.href)
+		case !s.Link.Rendered || !s.Link.Focusable:
+			p = append(p, fmt.Sprintf("activation link rendered %v, focusable %v", s.Link.Rendered, s.Link.Focusable))
+		case s.Link.Text != wantLink:
+			p = append(p, fmt.Sprintf("activation link reads %q, want %q", s.Link.Text, wantLink))
+		}
+	}
+	if p != nil {
+		return errors.New(strings.Join(p, "; "))
+	}
+	return nil
+}
+
+// waitSignedIn waits for the tab to show /whoami naming username: the flow
+// went on once the push was approved.
+func waitSignedIn(ctx context.Context, username string) error {
+	const js = `location.pathname + "\n" + (document.getElementById("username")?.textContent ?? "")`
+	var last string
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
+		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
+		if err != nil {
+			continue // navigating
+		}
+		last = got
+		if got == "/whoami\n"+username {
+			fmt.Println("signed in: /whoami names", username)
+			return nil
+		}
+	}
+	return fmt.Errorf("no /whoami naming %s within two minutes; last saw %q", username, last)
+}
+
+// printAccessibleNames prints the accessible names of the page's links,
+// images and status regions, and any that say Duo: what a screen reader
+// announces, which brand CSS does not fully control.
+func printAccessibleNames(ctx context.Context) {
 	tree, err := chromedp.Run(ctx, func(ctx context.Context, t *chromedp.Target) (accessibility.GetFullAXTreeResult, error) {
 		return cdp.Call(ctx, t, accessibility.GetFullAXTree, accessibility.GetFullAXTreeParams{})
 	})
@@ -157,9 +215,14 @@ func printLinkNames(ctx context.Context) {
 		fmt.Println("accessibility tree:", err)
 		return
 	}
+	duo := regexp.MustCompile(`(?i)duo`)
 	for _, n := range tree.Nodes {
-		if n.Role != nil && n.Name != nil && slices.Contains([]string{`"link"`, `"image"`}, string(n.Role.Value)) {
-			fmt.Printf("%s accessible name: %s\n", n.Role.Value, n.Name.Value)
+		if n.Role == nil || n.Name == nil || n.Ignored {
+			continue
+		}
+		role, name := strings.Trim(string(n.Role.Value), `"`), string(n.Name.Value)
+		if slices.Contains([]string{"link", "image", "status"}, role) || duo.MatchString(name) {
+			fmt.Printf("%s accessible name: %s\n", role, name)
 		}
 	}
 }
