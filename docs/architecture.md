@@ -85,11 +85,21 @@ attestation revocation list.
 | Turnstile | Keeps bots off the public sign-up form |
 | FCM, APNs | Wake the phone; without them, users open the app to approve |
 
-## Frict wording on the QR screen
+## Frict wording on Authentik's Duo screens
 
-Authentik's Duo setup stage says "Duo" under the QR code. The blueprint sets the default brand's
-custom CSS to hide that text and the link's label and show Frict wording instead; the link and
-its href are unchanged. The CSS selects the stage's markup, which an Authentik release can
-change. CI's e2e opens the screen in Chrome (`e2e/browser`) and fails if any "Duo" text shows,
-the Frict wording doesn't, or the link lost its href or focus. Screen readers still announce the
-link as "Duo activation" before "Open in Frict", and the QR image as "Duo activation QR code".
+Authentik's Duo setup stage says "Duo" under the QR code, and its sign-in push screen says
+"Sending Duo push notification...". The blueprint sets the default brand's custom CSS to hide
+that text and the link's label and show Frict wording instead; the link and its href are
+unchanged. The CSS selects the stages' markup, which an Authentik release can change. CI's e2e
+opens both screens in Chrome (`e2e/browser`) and fails if any "Duo" text shows, the Frict
+wording doesn't, the link lost its href or focus, or the sign-in no longer reaches /whoami once
+the push is approved.
+
+What CSS leaves alone:
+
+- Screen readers announce the QR screen's link as "Duo activation" before "Open in Frict", and
+  the QR image as "Duo activation QR code". The push screen reads "Sending a Frict push...".
+- Errors on the push screen, such as "Duo denied access", show as Authentik words them; it
+  sends a new push straight after a denied or timed-out one, so they rarely stay up.
+- Authentik's list of sign-in methods says "Duo push-notifications". The demo never shows it:
+  it appears only to users with more than one kind of authenticator.
