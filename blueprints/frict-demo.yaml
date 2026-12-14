@@ -73,8 +73,9 @@ entries:
       name: demo-username
     attrs:
       expression: |
-        username = request.context["prompt_data"].get("username", "")
-        if not regex_match(username, r"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$"):
+        username = request.context["prompt_data"].get("username", "").strip().lower()
+        request.context["prompt_data"]["username"] = username
+        if not regex_match(username, r"^[a-z0-9][a-z0-9._-]{2,31}$"):
             ak_message("Username: 3 to 32 letters, digits, '.', '_' or '-', starting with a letter or digit.")
             return False
         reserved = {"admin", "administrator", "akadmin", "root", "frict", "support", "security",
@@ -262,7 +263,7 @@ entries:
           visibility: hidden;
         }
         :host(ak-stage-authenticator-duo) form > p::before {
-          content: "Open Frict and tap “Add Account”, then scan this QR code. If you're seeing this screen on your phone, tap below to open Frict:";
+          content: "Open Frict, tap \"Add an account\" if shown, then \"Scan QR code\", and scan this code. If you're seeing this screen on your phone, tap below to open Frict:";
           font-size: var(--pf-global--FontSize--md, 1rem);
           visibility: visible;
         }

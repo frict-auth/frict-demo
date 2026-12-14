@@ -42,7 +42,7 @@ type screen struct {
 }
 
 var screens = map[string]screen{
-	"qr":   {"ak-stage-authenticator-duo", "form", []string{"Open Frict and tap “Add Account”, then scan this QR code. If you're seeing this screen on your phone, tap below to open Frict:", "Open in Frict"}},
+	"qr":   {"ak-stage-authenticator-duo", "form", []string{"Open Frict, tap \"Add an account\" if shown, then \"Scan QR code\", and scan this code. If you're seeing this screen on your phone, tap below to open Frict:", "Open in Frict"}},
 	"push": {"ak-stage-authenticator-validate-duo", "ak-empty-state[loading]", []string{"Sending you a Frict push to validate that notifications work..."}},
 }
 
