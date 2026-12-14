@@ -16,7 +16,7 @@
   const pseudo = (el, which, out) => {
     const style = getComputedStyle(el, which);
     const strings = shown(style) && style.content.match(/"(?:[^"\\]|\\.)*"/g);
-    const text = strings && strings.map((s) => s.slice(1, -1).replace(/\\(.)/g, "$1")).join("");
+    const text = strings && strings.map((s) => s.slice(1, -1).replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gi, (_, hex, c) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : c))).join("");
     if (text) out.push(text);
   };
   // Text as rendered: a shadow host by its shadow tree, a slot by what is

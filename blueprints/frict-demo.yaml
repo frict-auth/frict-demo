@@ -263,9 +263,10 @@ entries:
           visibility: hidden;
         }
         :host(ak-stage-authenticator-duo) form > p::before {
-          content: "Open Frict, tap \"Add an account\" if shown, then \"Scan QR code\", and scan this code. If you're seeing this screen on your phone, tap below to open Frict:";
+          content: "Open Frict, tap \"Add an account\" if shown, then \"Scan QR code\", and scan this code. If you're seeing this screen on your phone, tap below to open Frict:\A In a private tab? Allow your browser to open Frict.";
           font-size: var(--pf-global--FontSize--md, 1rem);
           visibility: visible;
+          white-space: pre-line;
         }
         :host(ak-stage-authenticator-duo) form > a {
           display: inline-block;
