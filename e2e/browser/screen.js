@@ -15,8 +15,8 @@
   const shown = (style) => style.display !== "none" && style.visibility === "visible" && parseFloat(style.fontSize) > 0;
   const pseudo = (el, which, out) => {
     const style = getComputedStyle(el, which);
-    const strings = shown(style) && style.content.match(/"[^"]*"/g);
-    const text = strings && strings.map((s) => s.slice(1, -1)).join("");
+    const strings = shown(style) && style.content.match(/"(?:[^"\\]|\\.)*"/g);
+    const text = strings && strings.map((s) => s.slice(1, -1).replace(/\\(.)/g, "$1")).join("");
     if (text) out.push(text);
   };
   // Text as rendered: a shadow host by its shadow tree, a slot by what is

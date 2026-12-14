@@ -263,6 +263,7 @@ func (b *browser) get(target string) (int, string) {
 
 type user struct {
 	PK         int            `json:"pk"`
+	Username   string         `json:"username"`
 	IsActive   bool           `json:"is_active"`
 	Attributes map[string]any `json:"attributes"`
 }
@@ -289,6 +290,16 @@ func TestSignupRequiresCaptcha(t *testing.T) {
 	c := b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": ""}), "ak-stage-captcha")
 	if len(c.ResponseErrors["token"]) == 0 {
 		t.Fatalf("empty captcha token: no error on token: %s", c.raw)
+	}
+}
+
+// TestSignupLowercasesUsername: a username typed with capitals is stored in
+// lowercase.
+func TestSignupLowercasesUsername(t *testing.T) {
+	typed := "MixedCase-" + env.suffix
+	u, _, _ := signUp(t, typed, password())
+	if want := strings.ToLower(typed); u.Username != want {
+		t.Fatalf("signed up as %q: username %q, want %q", typed, u.Username, want)
 	}
 }
 
@@ -331,7 +342,7 @@ func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 	}
 	c := signup(username, pw)
 
-	u, ok := findUser(t, username)
+	u, ok := findUser(t, strings.ToLower(username))
 	if !ok || !u.IsActive {
 		t.Fatalf("after sign-up: user found %v, active %v; want an active user", ok, u.IsActive)
 	}
