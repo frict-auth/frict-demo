@@ -42,8 +42,8 @@ type screen struct {
 }
 
 var screens = map[string]screen{
-	"qr":   {"ak-stage-authenticator-duo", "form", []string{"On this phone? Tap below to open Frict:", "Open in Frict"}},
-	"push": {"ak-stage-authenticator-validate-duo", "ak-empty-state[loading]", []string{"Sending a Frict push..."}},
+	"qr":   {"ak-stage-authenticator-duo", "form", []string{"Open Frict and tap “Add Account”, then scan this QR code. If you're seeing this screen on your phone, tap below to open Frict:", "Open in Frict"}},
+	"push": {"ak-stage-authenticator-validate-duo", "ak-empty-state[loading]", []string{"Sending you a Frict push to validate that notifications work..."}},
 }
 
 const wantLink = "Open in Frict"
