@@ -14,7 +14,7 @@ services:
       FRICT_API_HOSTNAME: ${API_HOST:?}
       FRICT_CLIENT_ID: ${DUO_CLIENT_ID:?}
       # fakephone.AppVersion.
-      FRICT_MIN_APP_VERSION_ANDROID: "1000"
+      FRICT_MIN_APP_VERSION_ANDROID: ${FRICT_MIN_APP_VERSION_ANDROID:-1000}
       # The fake phone's chains (debug build, test root) and App ID, from e2e/run.sh's demo.env.
       FRICT_ATTESTATION: emulator
       FRICT_APP_PACKAGES: app.frict.android.dev

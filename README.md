@@ -24,6 +24,19 @@ by their publisher; on any other server, users open the app to approve. Free sof
 under the GNU GPL v3, with no support.
 [Design and limits](https://github.com/frict-auth/frict-server/blob/main/docs/design.md).
 
+## What it looks like
+
+![Authentik's admin interface editing the Duo Authenticator Setup stage, its API hostname server.example.org](docs/screenshots/authentik-duo-stage.png)
+
+Authentik's own Duo stage, pointed at a Frict server by its API hostname.
+
+| Enroll | Locked | Unlocked |
+| --- | --- | --- |
+| <img src="docs/screenshots/enroll-qr.png" width="250" alt="Sign-up page with a QR code to scan with the Frict app"> | <img src="docs/screenshots/phone-locked.png" width="250" alt="Android lock screen with a Frict notification: Sign-in request, Tap to approve or deny"> | <img src="docs/screenshots/phone-request.png" width="250" alt="The Frict app showing a sign-in request for alice from 203.0.113.7, with Approve, Deny and Not me"> |
+| Scan the QR code with the Frict app. | Locked, the phone shows only that a sign-in is waiting; details appear after unlocking. | Unlocked, Frict shows who is signing in, from where, and to what. |
+
+## This repository
+
 This repository is the public demo: an Authentik instance at
 `auth.frict.app` where anyone can sign up, enroll the Frict app and sign
 in with it, and the frict-server it uses. Accounts expire after 30 days.
@@ -33,6 +46,8 @@ in with it, and the frict-server it uses. Accounts expire after 30 days.
 - `e2e/run.sh`: runs the stack with test keys and frict-server's fake phone,
   and signs up, enrolls, signs in and waits for the account's deletion. CI runs it on every pull
   request.
+- `scripts/screenshots.sh`: regenerates the screenshots above from that stack, Chrome, and
+  frict-android's debug build on an Android emulator.
 
 ## Run Frict yourself
 

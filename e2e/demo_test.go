@@ -375,9 +375,9 @@ func checkQRScreen(t *testing.T, b *browser, c challenge, slug string) {
 	}
 }
 
-// signInInChrome continues b's sign-in, at the push, in Chrome: e2e/browser checks the push screen, the phone approves
+// signInInChrome continues b's sign-in, at the push, in Chrome: e2e/browser checks the push screen, approve approves
 // the push Chrome sent, and Chrome reaches /whoami naming username.
-func signInInChrome(t *testing.T, b *browser, phone *fakephone.Phone, act fakephone.Activation, username string) {
+func signInInChrome(t *testing.T, b *browser, username string, approve func() error) {
 	t.Helper()
 	cmd := browserCheck(t, b, "/if/flow/default-authentication-flow/?next=%2Fwhoami", "push", "-username", username)
 	var stderr bytes.Buffer
@@ -394,7 +394,7 @@ func signInInChrome(t *testing.T, b *browser, phone *fakephone.Phone, act fakeph
 	for lines.Scan() {
 		fmt.Fprintln(&out, lines.Text())
 		if lines.Text() == "screen ok" {
-			if err := answer(t, phone, act, "approve", ""); err != nil {
+			if err := approve(); err != nil {
 				t.Error(err)
 			}
 		}
@@ -510,7 +510,7 @@ func TestVisitor(t *testing.T) {
 	// a new session cookie, which b doesn't see.
 	b = newBrowser(t, "default-authentication-flow", "next=/")
 	b.expect(passwordStep(b, username, pw), "ak-stage-authenticator-validate")
-	signInInChrome(t, b, phone, act, username)
+	signInInChrome(t, b, username, func() error { return answer(t, phone, act, "approve", "") })
 
 	// Sign-in with password and push.
 	b = newBrowser(t, "default-authentication-flow", "next=/")

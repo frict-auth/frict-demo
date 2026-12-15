@@ -6,8 +6,10 @@
 //	its href, focusable.
 //	-screen push: the sign-in push, while it is pending; then, after printing
 //	"screen ok", waits for the flow to reach /whoami naming -username.
+//	-screen stage: no check; an admin's view of the Duo stage -stage in the
+//	admin interface, for -screenshot.
 //
-// Usage: browser -devtools URL -page URL -screen qr|push [-href CODE] [-username NAME] [-screenshot FILE] < cookies.json
+// Usage: browser -devtools URL -page URL -screen qr|push|stage [-href CODE] [-username NAME] [-stage NAME] [-screenshot FILE] < cookies.json
 //
 // cookies.json is [{"name": ..., "value": ...}] for the page's host: a session
 // whose flow is at that stage. demo_test.go runs it.
@@ -63,22 +65,24 @@ type seen struct {
 }
 
 type options struct {
-	devtools, page, href, username, shot string
-	screen                               screen
+	devtools, page, href, username, stage, shot string
+	screen                                      screen
 }
 
 func main() {
 	var o options
 	flag.StringVar(&o.devtools, "devtools", "", "Chrome DevTools HTTP endpoint")
 	flag.StringVar(&o.page, "page", "", "flow page to open")
-	name := flag.String("screen", "", "qr or push")
+	name := flag.String("screen", "", "qr, push or stage")
 	flag.StringVar(&o.href, "href", "", "qr: activation link's expected href")
 	flag.StringVar(&o.username, "username", "", "push: user /whoami names once the push is approved")
+	flag.StringVar(&o.stage, "stage", "", "stage: name of the Duo stage to show")
 	flag.StringVar(&o.shot, "screenshot", "", "write a PNG of the page here")
 	flag.Parse()
 	s, ok := screens[*name]
 	o.screen = s
-	if o.devtools == "" || o.page == "" || !ok || (*name == "qr") != (o.href != "") || (*name == "push") != (o.username != "") {
+	if o.devtools == "" || o.page == "" || !ok && *name != "stage" || (*name == "qr") != (o.href != "") ||
+		(*name == "push") != (o.username != "") || (*name == "stage") != (o.stage != "" && o.shot != "") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -94,6 +98,10 @@ func main() {
 }
 
 func run(o options, cookies []struct{ Name, Value string }) error {
+	width, height := int64(500), int64(900)
+	if o.stage != "" {
+		width, height = 1280, 1000
+	}
 	ctx, cancelAlloc := remote.NewAllocator(context.Background(), o.devtools)
 	defer cancelAlloc()
 	ctx, cancelTab := chromedp.NewContext(ctx)
@@ -117,8 +125,11 @@ func run(o options, cookies []struct{ Name, Value string }) error {
 		}
 		return nil
 	})
-	if err := chromedp.Do(ctx, setCookies, chromedp.EmulateViewport(500, 900), chromedp.Navigate(o.page)); err != nil {
+	if err := chromedp.Do(ctx, setCookies, chromedp.EmulateViewport(width, height, chromedp.EmulateScale(2)), chromedp.Navigate(o.page)); err != nil {
 		return err
+	}
+	if o.stage != "" {
+		return stageScreenshot(ctx, o.stage, o.shot)
 	}
 
 	// The flow executor renders the stage after its API call; screen.js
@@ -135,11 +146,7 @@ func run(o options, cookies []struct{ Name, Value string }) error {
 		}
 	}
 	if o.shot != "" {
-		png, err := chromedp.Run(ctx, chromedp.FullScreenshot(100))
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(o.shot, png, 0o644); err != nil {
+		if err := screenshot(ctx, o.shot); err != nil {
 			return err
 		}
 	}
@@ -154,6 +161,42 @@ func run(o options, cookies []struct{ Name, Value string }) error {
 		return waitSignedIn(ctx, o.username)
 	}
 	return nil
+}
+
+func screenshot(ctx context.Context, file string) error {
+	png, err := chromedp.Run(ctx, chromedp.FullScreenshot(100))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, png, 0o644)
+}
+
+//go:embed stage.js
+var stageJS string
+
+// stageScreenshot opens the edit form of the stage named name from the
+// admin interface's stage list on the page, and writes a PNG of it to file
+// once the form shows the stage's API hostname.
+func stageScreenshot(ctx context.Context, name, file string) error {
+	script := fmt.Sprintf("(%s)(%q)", stageJS, name)
+	var state string
+	for deadline := time.Now().Add(time.Minute); state != "ready"; {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("no edit form of stage %s within a minute; last state %q", name, state)
+		}
+		time.Sleep(time.Second)
+		var err error
+		if state, err = chromedp.Run(ctx, chromedp.Evaluate[string](script)); err != nil {
+			return err
+		}
+	}
+	// The modal fades in.
+	time.Sleep(time.Second)
+	png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, png, 0o644)
 }
 
 func problems(o options, s *seen) error {
