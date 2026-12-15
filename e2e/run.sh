@@ -1,7 +1,7 @@
 #!/bin/bash
-# Usage: e2e/run.sh
-# Runs the demo stack as scripts/up.sh starts it on the server, with a test CA instead of Let's
-# Encrypt, Turnstile's test keys and frict-server built from FRICT_SERVER_COMMIT,
+# Usage: e2e/run.sh [go test flags]
+# Runs the demo stack as scripts/up.sh starts it on the server, as auth.example.org and
+# server.example.org, with a test CA instead of Let's Encrypt, Turnstile's test keys and frict-server built from FRICT_SERVER_COMMIT,
 # then drives it with e2e/demo_test.go, and Chrome (BROWSER_IMAGE) through e2e/browser. Needs Docker, Go, openssl, and ports 80, 443, 8081
 # and 9000 free on this host. Leaves the logs in EVIDENCE_DIR (default e2e/work/logs) and tears
 # both stacks down.
@@ -31,7 +31,9 @@ git -C "$work/frict-server" checkout -q FETCH_HEAD
 
 # demo.env: the committed example, with test values.
 admin_token=$(openssl rand -hex 32)
-sed -e "s/^ACME_EMAIL=.*/ACME_EMAIL=e2e@example.org/" \
+sed -e "s/^IDP_HOST=.*/IDP_HOST=auth.example.org/" \
+    -e "s/^API_HOST=.*/API_HOST=server.example.org/" \
+    -e "s/^ACME_EMAIL=.*/ACME_EMAIL=e2e@example.org/" \
     -e "s/^AUTHENTIK_SECRET_KEY=.*/AUTHENTIK_SECRET_KEY=$(openssl rand -hex 32)/" \
     -e "s/^PG_PASS=.*/PG_PASS=$(openssl rand -hex 16)/" \
     -e "s/^AUTHENTIK_BOOTSTRAP_PASSWORD=.*/AUTHENTIK_BOOTSTRAP_PASSWORD=$(openssl rand -hex 16)/" \
@@ -76,6 +78,7 @@ collect() {
     docker rm --force frict-demo-e2e-browser
     demo --profile tools down -v --remove-orphans
     frict down -v --remove-orphans
+    docker network rm --force frict-demo-e2e-browser
 }
 trap collect EXIT
 
@@ -100,13 +103,15 @@ go build -C "$here/browser" -o "$work/browser" .
 # Trusts the IdP's test certificate alone.
 idp_spki=$(openssl x509 -in "$work/letsencrypt/live/$IDP_HOST/fullchain.pem" -pubkey -noout |
     openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
+# Chrome signs in from a documentation address (RFC 5737), which the phone shows.
+docker network create --subnet 203.0.113.0/24 frict-demo-e2e-browser
 docker run --detach --rm --name frict-demo-e2e-browser --publish 127.0.0.1::9222 \
-    --add-host "$IDP_HOST:host-gateway" "$BROWSER_IMAGE" --ignore-certificate-errors-spki-list="$idp_spki"
+    --network frict-demo-e2e-browser --ip 203.0.113.7 --add-host "$IDP_HOST:host-gateway" "$BROWSER_IMAGE" --ignore-certificate-errors-spki-list="$idp_spki"
 devtools=http://$(docker port frict-demo-e2e-browser 9222/tcp)
 
 mkdir "$work/frict-server/e2e-demo"
-cp "$here/demo_test.go" "$work/frict-server/e2e-demo/"
+cp "$here"/*_test.go "$work/frict-server/e2e-demo/"
 cd "$work/frict-server"
 DEMO_IDP_HOST=$IDP_HOST DEMO_API_HOST=$API_HOST DEMO_CA_FILE=$work/ca.pem \
     DEMO_BROWSER_CHECK=$work/browser DEMO_DEVTOOLS=$devtools DEMO_SCREENSHOTS=$evidence \
-    go test -tags demo -count=1 -v -timeout 30m ./e2e-demo/ 2>&1 | tee "$evidence/go-test.log"
+    go test -tags demo -count=1 -v -timeout 30m "$@" ./e2e-demo/ 2>&1 | tee "$evidence/go-test.log"
