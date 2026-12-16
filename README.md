@@ -1,7 +1,7 @@
 # Frict
 
 Frict is a self-hosted push second factor: a server that implements the
-enrollment-and-push subset of Duo's Auth API, plus apps for iOS and Android.
+enrollment-and-push subset of Duo's Auth API, plus apps for [iOS](https://github.com/frict-auth/frict-ios) and [Android](https://github.com/frict-auth/frict-android).
 When someone signs in, their phone shows the request (username, IP address,
 site) and they approve or deny it with their fingerprint, face or screen
 lock. Firebase Cloud Messaging wakes the phone, carrying only random IDs.
