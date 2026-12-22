@@ -139,6 +139,8 @@ type challenge struct {
 	To             string `json:"to"`
 	ActivationCode string `json:"activation_code"`
 	Fields         []struct {
+		FieldKey     string `json:"field_key"`
+		Type         string `json:"type"`
 		InitialValue string `json:"initial_value"`
 	} `json:"fields"`
 	DeviceChallenges []struct {
@@ -330,7 +332,7 @@ func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 	t.Helper()
 	b := newBrowser(t, "demo-enrollment", "")
 	b.expect(b.do("GET", nil), "ak-stage-captcha")
-	b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": turnstileTestToken}), "ak-stage-prompt")
+	checkSignupForm(t, b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": turnstileTestToken}), "ak-stage-prompt"))
 	signup := func(name, pass string) challenge {
 		return b.do("POST", map[string]any{
 			"component": "ak-stage-prompt", "username": name,
@@ -352,6 +354,17 @@ func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 		t.Fatalf("after sign-up: user found %v, active %v; want an active user", ok, u.IsActive)
 	}
 	return u, b, c
+}
+
+const uniqueCredentialsHint = "Use a username and password you don't use anywhere else."
+
+// checkSignupForm: the sign-up form's first field is the hint to pick a
+// username and password used nowhere else, then the username.
+func checkSignupForm(t *testing.T, c challenge) {
+	t.Helper()
+	if len(c.Fields) < 2 || c.Fields[0].Type != "static" || c.Fields[0].InitialValue != uniqueCredentialsHint || c.Fields[1].FieldKey != "username" {
+		t.Fatalf("sign-up form: want static %q, then username: %s", uniqueCredentialsHint, c.raw)
+	}
 }
 
 // appLinks are the get-Frict page's links, in order: the Android testers'
