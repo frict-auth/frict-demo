@@ -104,6 +104,17 @@ entries:
         - !Env DEMO_ACCOUNT_DAYS
 
   - model: authentik_stages_prompt.prompt
+    id: field-unique-credentials
+    identifiers:
+      name: demo-field-unique-credentials
+    attrs:
+      field_key: unique_credentials
+      label: Unique credentials
+      type: static
+      required: false
+      order: -1
+      initial_value: Use a username and password you don't use anywhere else.
+  - model: authentik_stages_prompt.prompt
     id: field-username
     identifiers:
       name: demo-field-username
@@ -142,6 +153,7 @@ entries:
       name: demo-enrollment-prompt
     attrs:
       fields:
+        - !KeyOf field-unique-credentials
         - !KeyOf field-username
         - !KeyOf field-password
         - !KeyOf field-password-repeat
