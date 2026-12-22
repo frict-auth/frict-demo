@@ -35,6 +35,16 @@ Authentik's own Duo stage, pointed at a Frict server by its API hostname.
 | <img src="docs/screenshots/enroll-qr.png" width="250" alt="Sign-up page with a QR code to scan with the Frict app"> | <img src="docs/screenshots/phone-locked.png" width="250" alt="Android lock screen with a Frict notification: Sign-in request, Tap to approve or deny"> | <img src="docs/screenshots/phone-request.png" width="250" alt="The Frict app showing a sign-in request for alice from 203.0.113.7, with Approve, Deny and Not me"> |
 | Scan the QR code with the Frict app. | Locked, the phone shows only that a sign-in is waiting; details appear after unlocking. | Unlocked, Frict shows who is signing in, from where, and to what. |
 
+## Get the apps
+
+The apps are in testing.
+
+- Android:
+  1. Join the [frict-testers group](https://groups.google.com/g/frict-testers).
+  2. [Opt in to testing](https://play.google.com/apps/testing/app.frict.android), then install
+     Frict from Google Play.
+- iPhone: [join the TestFlight beta](https://testflight.apple.com/join/SZGZdw3s).
+
 ## This repository
 
 This repository is the public demo: an Authentik instance at

@@ -231,9 +231,11 @@ entries:
       initial_value: >-
         Next, you'll scan a QR code with the Frict app. If this page is open on that phone, tap
         the link under the QR code instead.<br><br>
-        Don't have Frict? It's in testing: email
-        <a href="mailto:contact@frict.app?subject=Frict%20tester%20request&amp;body=My%20phone%3A%20Android%20or%20iPhone%3F">contact@frict.app</a>
-        to join.
+        Don't have Frict? It's in testing.<br>
+        Android: <a href="https://groups.google.com/g/frict-testers" target="_blank" rel="noopener">join the frict-testers group</a>,
+        then <a href="https://play.google.com/apps/testing/app.frict.android" target="_blank" rel="noopener">opt in to testing</a>
+        and install Frict from Google Play.<br>
+        iPhone: <a href="https://testflight.apple.com/join/SZGZdw3s" target="_blank" rel="noopener">join the TestFlight beta</a>.
   - model: authentik_stages_prompt.promptstage
     id: get-frict
     identifiers:
@@ -332,6 +334,12 @@ entries:
       order: 70
 
   # The default authentication flow, so no other flow signs in without Frict.
+  # Its title heads every screen of sign-in.
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authentication-flow
+    attrs:
+      title: Welcome to the Frict demo
   # user_fields repeats the default: the serializer rejects an update without it.
   # A user without Frict (akadmin, or a sign-up left before enrollment)
   # enrolls before the push; the validation stage's own configure action would
