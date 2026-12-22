@@ -26,6 +26,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,7 +132,10 @@ func admin(method, path string, body, out any) error {
 
 // challenge is the subset of Authentik's flow challenge JSON the tests read.
 type challenge struct {
-	Component      string `json:"component"`
+	Component string `json:"component"`
+	FlowInfo  struct {
+		Title string `json:"title"`
+	} `json:"flow_info"`
 	To             string `json:"to"`
 	ActivationCode string `json:"activation_code"`
 	Fields         []struct {
@@ -349,15 +354,30 @@ func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 	return u, b, c
 }
 
-const testerMailto = `href="mailto:contact@frict.app?subject=Frict%20tester%20request&amp;body=`
+// appLinks are the get-Frict page's links, in order: the Android testers'
+// group, Google Play's opt-in, TestFlight.
+var appLinks = []string{
+	"https://groups.google.com/g/frict-testers",
+	"https://play.google.com/apps/testing/app.frict.android",
+	"https://testflight.apple.com/join/SZGZdw3s",
+}
 
-// getFrict checks that c is the page saying where to get the app, with the
-// tester-request link, continues, and expects Frict enrollment next.
+var hrefRE = regexp.MustCompile(`href="([^"]*)"`)
+
+// getFrict checks that c is the page saying where to get the app, with exactly
+// the app links, continues, and expects Frict enrollment next.
 func getFrict(b *browser, c challenge) challenge {
 	b.t.Helper()
 	b.expect(c, "ak-stage-prompt")
-	if len(c.Fields) != 1 || !strings.Contains(c.Fields[0].InitialValue, testerMailto) {
-		b.t.Fatalf("get-Frict page without the tester-request link %s: %s", testerMailto, c.raw)
+	if len(c.Fields) != 1 {
+		b.t.Fatalf("get-Frict page: %d fields, want 1: %s", len(c.Fields), c.raw)
+	}
+	var hrefs []string
+	for _, m := range hrefRE.FindAllStringSubmatch(c.Fields[0].InitialValue, -1) {
+		hrefs = append(hrefs, m[1])
+	}
+	if !slices.Equal(hrefs, appLinks) {
+		b.t.Fatalf("get-Frict page links %q, want %q: %s", hrefs, appLinks, c.raw)
 	}
 	return b.expect(b.do("POST", map[string]any{"component": "ak-stage-prompt"}), "ak-stage-authenticator-duo")
 }
@@ -563,7 +583,10 @@ func TestSignInWithoutFrict(t *testing.T) {
 
 func passwordStep(b *browser, username, pw string) challenge {
 	b.t.Helper()
-	b.expect(b.do("GET", nil), "ak-stage-identification")
+	c := b.expect(b.do("GET", nil), "ak-stage-identification")
+	if want := "Welcome to the Frict demo"; c.FlowInfo.Title != want {
+		b.t.Fatalf("sign-in title %q, want %q", c.FlowInfo.Title, want)
+	}
 	b.expect(b.do("POST", map[string]any{"component": "ak-stage-identification", "uid_field": username}), "ak-stage-password")
 	return b.do("POST", map[string]any{"component": "ak-stage-password", "password": pw})
 }
