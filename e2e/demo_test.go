@@ -356,14 +356,91 @@ func signUp(t *testing.T, username, pw string) (user, *browser, challenge) {
 	return u, b, c
 }
 
-const uniqueCredentialsHint = "Use a username and password you don't use anywhere else."
+const uniqueCredentialsHint = "Use a username and password you don't use anywhere else. This is a demo, so there are no password rules. Obviously, don't do that in real life."
 
-// checkSignupForm: the sign-up form's first field is the hint to pick a
-// username and password used nowhere else, then the username.
+// aboutLine heads the sign-up form, and is the footer of other flow pages.
+const aboutLine = `A public demo of Frict, push sign-in for Authentik. <a href="/about/">What is this?</a>`
+
+// checkSignupForm: the sign-up form is the about line, the hint to pick a
+// username and password used nowhere else, the username and the two passwords.
 func checkSignupForm(t *testing.T, c challenge) {
 	t.Helper()
-	if len(c.Fields) < 2 || c.Fields[0].Type != "static" || c.Fields[0].InitialValue != uniqueCredentialsHint || c.Fields[1].FieldKey != "username" {
-		t.Fatalf("sign-up form: want static %q, then username: %s", uniqueCredentialsHint, c.raw)
+	var keys []string
+	for _, f := range c.Fields {
+		keys = append(keys, f.FieldKey)
+	}
+	if !slices.Equal(keys, []string{"about", "unique_credentials", "username", "password", "password_repeat"}) ||
+		c.Fields[0].Type != "static" || c.Fields[0].InitialValue != aboutLine ||
+		c.Fields[1].Type != "static" || c.Fields[1].InitialValue != uniqueCredentialsHint {
+		t.Fatalf("sign-up form: want static %q, static %q, username, password, password_repeat: %s", aboutLine, uniqueCredentialsHint, c.raw)
+	}
+}
+
+// TestAboutPage: the about page opens without signing in and says what
+// Frict is; /whoami still sends a visitor to sign in.
+func TestAboutPage(t *testing.T) {
+	client := &http.Client{Transport: env.tlsClient, Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(path string) (*http.Response, string) {
+		resp, err := client.Get(idpURL(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp, string(body)
+	}
+	const intro = "Imagine running your own version of Google Accounts or Apple ID"
+	if resp, body := get("/about/"); resp.StatusCode != 200 || !strings.Contains(body, intro) {
+		t.Fatalf("/about/ signed out: %d, want 200 with %q:\n%s", resp.StatusCode, intro, body)
+	}
+	if resp, body := get("/whoami"); resp.StatusCode != 302 || !strings.HasPrefix(resp.Header.Get("Location"), idpURL("/outpost.goauthentik.io/start")) {
+		t.Fatalf("/whoami signed out: %d to %q, want 302 to sign-in:\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+}
+
+// waitForFooter waits for the sign-in page to carry the about line in its
+// footer: Authentik's server caches system settings, where
+// scripts/settings.py sets it, for 30 s.
+func waitForFooter(t *testing.T) {
+	t.Helper()
+	client := &http.Client{Transport: env.tlsClient, Timeout: 30 * time.Second}
+	var body []byte
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		resp, err := client.Get(idpURL("/if/flow/default-authentication-flow/"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if strings.Contains(string(body), "What is this?") {
+			return
+		}
+	}
+	t.Fatalf("sign-in page has no about line in its footer after a minute:\n%s", body)
+}
+
+// TestAboutLine: in Chrome, the first sign-in screen has the about line in
+// its footer and the sign-up form has it at the top, each a working link to
+// /about/ (e2e/browser -screen about).
+func TestAboutLine(t *testing.T) {
+	waitForFooter(t)
+	for _, tc := range []struct{ name, slug, placement string }{
+		{"sign-in", "default-authentication-flow", "footer"},
+		{"sign-up", "demo-enrollment", "top"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBrowser(t, tc.slug, "")
+			if tc.placement == "top" {
+				b.expect(b.do("GET", nil), "ak-stage-captcha")
+				checkSignupForm(t, b.expect(b.do("POST", map[string]any{"component": "ak-stage-captcha", "token": turnstileTestToken}), "ak-stage-prompt"))
+			}
+			out, err := browserCheck(t, b, "/if/flow/"+tc.slug+"/", "about", "-placement", tc.placement).CombinedOutput()
+			t.Logf("e2e/browser:\n%s", out)
+			if err != nil {
+				t.Fatalf("about line on %s in Chrome: %v", tc.name, err)
+			}
+		})
 	}
 }
 
