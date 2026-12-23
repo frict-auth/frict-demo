@@ -103,3 +103,16 @@ What CSS leaves alone:
   sends a new push straight after a denied or timed-out one, so they rarely stay up.
 - Authentik's list of sign-in methods says "Duo push-notifications". The demo never shows it:
   it appears only to users with more than one kind of authenticator.
+
+## What is this?
+
+`/about/` is a static page nginx serves to anyone, signed in or not (`nginx/www/about.html`,
+pictures from `docs/screenshots`). A line linking to it heads the sign-up form, a static field
+in the blueprint. Authentik's first sign-in screen has no field for text, and CSS can't move the
+footer under its title without leaving the link last in tab order, so there the line is the
+footer, which every flow page shows. `scripts/settings.py` sets it (system settings, which
+blueprints can't set); the brand CSS hides it on sign-up, where the form already shows it, and
+gives the footer a background so it reads over the sign-in photo. CI's e2e opens both screens in
+Chrome at desktop and phone widths, light and dark, and fails unless there is one link to
+`/about/`, uncovered, focusable, overlapping nothing, with WCAG AA contrast, where it belongs, and
+opening the about page when clicked.

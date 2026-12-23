@@ -75,6 +75,7 @@ services:
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro
       - ./nginx/www:/usr/share/nginx/demo:ro
+      - ./docs/screenshots:/usr/share/nginx/screenshots:ro
       - ./nginx/empty.conf:/etc/nginx/conf.d/default.conf:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - /var/lib/frict-demo/acme:/var/www/acme:ro

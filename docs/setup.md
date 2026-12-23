@@ -7,7 +7,8 @@ admin who knows Linux, Docker and DNS but not Authentik, Duo or Frict.
 At the end you have, on one server:
 
 - `https://auth.example.org` (`IDP_HOST`): Authentik with self-service sign-up, Frict as the only
-  second factor, and a `/whoami` page that only signed-in demo users can open.
+  second factor, a `/whoami` page that only signed-in demo users can open, and a public `/about/`
+  page that says what Frict is.
 - `https://server.example.org` (`API_HOST`): frict-server, which Authentik and the phones talk to.
 - Certificates that renew themselves, daily security updates, and accounts that delete themselves
   after `DEMO_ACCOUNT_DAYS`.

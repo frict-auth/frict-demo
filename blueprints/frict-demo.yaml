@@ -103,6 +103,18 @@ entries:
           return True
         - !Env DEMO_ACCOUNT_DAYS
 
+  # The same line is the footer of every other flow page (scripts/settings.py).
+  - model: authentik_stages_prompt.prompt
+    id: field-about
+    identifiers:
+      name: demo-field-about
+    attrs:
+      field_key: about
+      label: About
+      type: static
+      required: false
+      order: -2
+      initial_value: A public demo of Frict, push sign-in for Authentik. <a href="/about/">What is this?</a>
   - model: authentik_stages_prompt.prompt
     id: field-unique-credentials
     identifiers:
@@ -113,7 +125,9 @@ entries:
       type: static
       required: false
       order: -1
-      initial_value: Use a username and password you don't use anywhere else.
+      initial_value: >-
+        Use a username and password you don't use anywhere else. This is a demo, so there are
+        no password rules. Obviously, don't do that in real life.
   - model: authentik_stages_prompt.prompt
     id: field-username
     identifiers:
@@ -153,6 +167,7 @@ entries:
       name: demo-enrollment-prompt
     attrs:
       fields:
+        - !KeyOf field-about
         - !KeyOf field-unique-credentials
         - !KeyOf field-username
         - !KeyOf field-password
@@ -262,6 +277,11 @@ entries:
   # to the push screen while the push is pending (ak-empty-state[loading]).
   # The Duo text stays in the page: the link's label is shrunk, not hidden,
   # so the link stays focusable. e2e/browser checks this renders.
+  # The footer (ak-brand-links, the about line) gets a background where
+  # Authentik shows the flow's photo, above (width > 36.25rem) and
+  # (height > 27.5rem), and drops the about line on sign-up, whose form starts
+  # with it. The footer is in the page, not a shadow root, where Authentik
+  # escapes <, > and & in this CSS: no ">" in those rules.
   - model: authentik_blueprints.metaapplyblueprint
     attrs:
       identifiers:
@@ -289,6 +309,21 @@ entries:
         :host(ak-stage-authenticator-duo) form > a::after {
           content: "Open in Frict";
           font-size: var(--pf-global--FontSize--md, 1rem);
+        }
+        @media (min-width: 36.3125rem) and (min-height: 27.5625rem) {
+          ak-brand-links [part="list"] {
+            background: var(--pf-global--BackgroundColor--100);
+            color: var(--pf-global--Color--100);
+            border-radius: 0.5rem;
+            padding: 0.5rem 1rem;
+          }
+        }
+        ak-brand-links a {
+          color: inherit;
+          text-decoration: underline;
+        }
+        ak-flow-executor[slug="demo-enrollment"] ak-brand-links li[data-index="0"] {
+          display: none;
         }
         :host(ak-stage-authenticator-validate-duo) ak-empty-state[loading] > span {
           font-size: 0;

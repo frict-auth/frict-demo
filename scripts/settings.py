@@ -5,6 +5,7 @@
 import sys
 import time
 
+from authentik.admin.models import SystemSettings
 from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.hash import blueprint_hash
 from authentik.blueprints.v1.importer import Importer
@@ -52,3 +53,12 @@ AppAccessWithoutBindings.set(False)
 print("core_default_app_access:", AppAccessWithoutBindings.get())
 if AppAccessWithoutBindings.get() is not False:
     sys.exit("could not turn off application access without bindings")
+
+# Under every sign-in and sign-up screen. A name is sanitized HTML; with a null href it is shown
+# as is.
+FOOTER_LINKS = [
+    {"name": 'A public demo of Frict, push sign-in for Authentik. <a href="/about/">What is this?</a>', "href": None},
+]
+if SystemSettings.objects.update(footer_links=FOOTER_LINKS) != 1:
+    sys.exit("no system settings row to set footer_links on")
+print("footer_links:", SystemSettings.objects.get().footer_links)

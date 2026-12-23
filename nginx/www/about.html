@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>What is Frict?</title>
+<style>
+:root { color-scheme: light dark; --muted: #555; --line: #ddd; --accent: #0066cc; }
+@media (prefers-color-scheme: dark) {
+  :root { --muted: #aaa; --line: #444; --accent: #6cb0ff; }
+}
+body { font: 17px/1.55 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+a { color: var(--accent); }
+h1 { font-size: 1.8rem; line-height: 1.2; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.25rem; margin: 2.5rem 0 1rem; }
+.note { color: var(--muted); }
+ol.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 1.5rem; }
+ol.steps li { display: grid; grid-template-columns: 9rem 1fr; gap: 1rem; align-items: center; }
+ol.steps img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 0.6rem; }
+ol.steps b { display: block; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 2.5rem 0 1rem; }
+.actions a { padding: 0.7rem 1.2rem; border: 2px solid var(--accent); border-radius: 0.4rem; text-decoration: none; font-weight: 600; }
+.actions a.primary { background: var(--accent); color: Canvas; }
+@media (max-width: 30rem) {
+  ol.steps li { grid-template-columns: 6.5rem 1fr; }
+}
+</style>
+</head>
+<body>
+<h1>What is Frict?</h1>
+<p>Imagine running your own version of Google Accounts or Apple ID, completely owned by you.
+There are projects that let you do that, and one of them is called
+<a href="https://goauthentik.io">Authentik</a>. But one thing people expect from a modern
+login is missing: a push on your phone asking "is this you?". Authentik doesn't have that built
+in, except through Duo, a commercial cloud service.</p>
+<p>Frict fills that gap: a server you run yourself, and an app on your phone. Google and Apple
+only deliver the wake-up, which carries random IDs and nothing about who is signing in or
+where.</p>
+<p class="note">Frict is early and in testing. This site is a demo: anyone can sign up and try
+it. Demo accounts are deleted after 30 days.</p>
+
+<h2>How it works</h2>
+<ol class="steps">
+<li><img src="/about/img/enroll-qr.png" alt="Sign-up page with a QR code"
+  width="1000" height="1800">
+  <div><b>1. Scan a QR code</b>Sign up, then scan the code with the Frict app. That links your
+  phone to your account.</div></li>
+<li><img src="/about/img/phone-locked.png" alt="Lock screen notification: Sign-in request, Tap to approve or deny"
+  width="1080" height="588">
+  <div><b>2. Get a push</b>When you sign in, your phone shows a sign-in request, even when
+  it's locked.</div></li>
+<li><img src="/about/img/phone-request.png" alt="The Frict app showing who is signing in, from where, with Approve and Deny"
+  width="1080" height="1659">
+  <div><b>3. Approve it</b>Unlock and check who is signing in, from where, and to what. Tap
+  Approve, or Deny if it wasn't you.</div></li>
+</ol>
+<p><b>4. You're in.</b> The browser finishes signing in on its own.</p>
+
+<h2>Get the app</h2>
+<p>Android: <a href="https://groups.google.com/g/frict-testers">join the frict-testers group</a>,
+then <a href="https://play.google.com/apps/testing/app.frict.android">opt in to testing</a>
+and install Frict from Google Play.<br>
+iPhone: <a href="https://testflight.apple.com/join/SZGZdw3s">join the TestFlight beta</a>.</p>
+
+<div class="actions">
+<a class="primary" href="/if/flow/demo-enrollment/">Try the demo</a>
+<a href="https://github.com/frict-auth/frict-demo">Source on GitHub</a>
+</div>
+
+<p class="note">Already signed up? <a href="/">Sign in</a>.</p>
+<p class="note">Free software under the GNU GPL v3. Duo is a trademark of Cisco Systems, Inc.
+Frict is not affiliated with or endorsed by Cisco or Duo.</p>
+</body>
+</html>

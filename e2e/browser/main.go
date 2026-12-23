@@ -8,8 +8,11 @@
 //	"screen ok", waits for the flow to reach /whoami naming -username.
 //	-screen stage: no check; an admin's view of the Duo stage -stage in the
 //	admin interface, for -screenshot.
+//	-screen about: the line linking to the about page, at desktop and phone
+//	widths, light and dark (-placement top or footer); see runAbout. Writes
+//	-screenshot's name with each variant added.
 //
-// Usage: browser -devtools URL -page URL -screen qr|push|stage [-href CODE] [-username NAME] [-stage NAME] [-screenshot FILE] < cookies.json
+// Usage: browser -devtools URL -page URL -screen qr|push|stage|about [-href CODE] [-username NAME] [-stage NAME] [-placement top|footer] [-screenshot FILE] < cookies.json
 //
 // cookies.json is [{"name": ..., "value": ...}] for the page's host: a session
 // whose flow is at that stage. demo_test.go runs it.
@@ -78,10 +81,13 @@ func main() {
 	flag.StringVar(&o.username, "username", "", "push: user /whoami names once the push is approved")
 	flag.StringVar(&o.stage, "stage", "", "stage: name of the Duo stage to show")
 	flag.StringVar(&o.shot, "screenshot", "", "write a PNG of the page here")
+	placement := flag.String("placement", "", "about: where the about line is, top or footer")
 	flag.Parse()
 	s, ok := screens[*name]
 	o.screen = s
-	if o.devtools == "" || o.page == "" || !ok && *name != "stage" || (*name == "qr") != (o.href != "") ||
+	if o.devtools == "" || o.page == "" || !ok && *name != "stage" && *name != "about" ||
+		(*name == "about") != (*placement == "top" || *placement == "footer") || *name == "about" && o.shot == "" ||
+		(*name == "qr") != (o.href != "") ||
 		(*name == "push") != (o.username != "") || (*name == "stage") != (o.stage != "" && o.shot != "") {
 		flag.Usage()
 		os.Exit(2)
@@ -91,7 +97,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "cookies on stdin:", err)
 		os.Exit(2)
 	}
-	if err := run(o, cookies); err != nil {
+	var err error
+	if *name == "about" {
+		err = runAbout(o, *placement, cookies)
+	} else {
+		err = run(o, cookies)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "FAIL:", err)
 		os.Exit(1)
 	}
